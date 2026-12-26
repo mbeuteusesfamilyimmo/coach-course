@@ -204,7 +204,7 @@ const Engine = (() => {
         if (a && pace && pace < a.facile[0] * 0.96) { titre = 'Trop rapide pour une séance facile'; notes.push('Allure équivalente sur plat : ' + fmtPace(pace) + ' /km. Vise ' + fmtPace(a.facile[0]) + ' à ' + fmtPace(a.facile[1]) + '.'); }
         else if (log.rpe >= 7) { titre = 'Effort trop élevé pour une séance facile'; notes.push('Une sortie facile se situe entre 2 et 4 sur 10.'); }
       }
-      if (s.type === 'q' && log.rpe <= 8 && r >= 0.85) titre = 'Séance clé réussie';
+      if (s.type === 'q' && log.rpe > 0 && log.rpe <= 8 && r >= 0.85) titre = 'Séance clé réussie';
     }
     const next = sessions.filter(x => x.date > log.date && x.id !== log.sid && !logs.some(l => l.sid && l.sid === x.id)), soon = next.filter(x => diff(log.date, x.date) <= 7);
     const raceIn = next.find(x => x.type === 'race');
@@ -228,7 +228,7 @@ const Engine = (() => {
       if (l) props.push({ titre: 'Raccourcir ta prochaine sortie longue', pourquoi: 'Ta charge des 7 derniers jours (' + num(w7) + ' km-effort) dépasse nettement ton habitude (' + num(av) + ').', avant: l.km, apres: cutKm(l, 0.85).km, date: l.date, ch: [cutKm(l, 0.85)] });
     }
     const qs = logs.filter(l => sessions.find(x => x.id === l.sid && x.type === 'q')).sort((x, y) => x.date < y.date ? 1 : -1).slice(0, 3);
-    if (!props.length && qs.length === 3 && qs[0].id === log.id && qs.every(l => l.rpe <= 7 && !(l.douleur >= 3)) && raceIn && diff(log.date, raceIn.date) > 21 && e) {
+    if (!props.length && qs.length === 3 && qs[0].id === log.id && qs.every(l => l.rpe > 0 && l.rpe <= 7 && !(l.douleur >= 3)) && raceIn && diff(log.date, raceIn.date) > 21 && e) {
       const km = half(e.km * 1.1); if (km > e.km) props.push({ titre: 'Allonger légèrement ton prochain footing', pourquoi: 'Trois séances clés réussies de suite, sans douleur.', avant: e.km, apres: km, date: e.date, ch: [cutKm(e, 1.1)] });
     }
     if (!notes.length && !props.length) notes.push('Rien à changer : garde la suite du plan.');

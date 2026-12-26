@@ -133,7 +133,7 @@ V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
 <div class="card"><h3>Remplir depuis un fichier</h3><p class="mut">Fichier GPX ou TCX, exporté depuis Strava ou Garmin par exemple.</p><button class="btn alt" data-a="trace">Choisir un fichier</button></div>
-<form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}">
+<form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}"><input type="hidden" name="lid" value="${t?.lid || ''}">
 <div class="g2">${F('ld', 'Date', t?.date || (s && s.date <= today() ? s.date : today()), `type="date" max="${today()}" required`)}${F('lkm', 'Distance (km)', t ? Math.round(t.km * 100) / 100 : '', 'type="number" inputmode="decimal" step="0.01" min="0.1" max="250" required')}</div>
 <div class="g3">${F('lh', 'Heures', t ? Math.floor(t.sec / 3600) : 0, 'type="number" inputmode="numeric" min="0" max="48"')}${F('lm', 'Minutes', t ? Math.floor(t.sec % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59" required')}${F('ldp', 'D+ (m)', t?.dplus || '', 'type="number" inputmode="numeric" min="0" max="9000"')}</div>
 ${F('lfc', 'Fréquence cardiaque moyenne (facultatif)', t?.fc || '', 'type="number" inputmode="numeric" min="40" max="230"')}
@@ -147,8 +147,9 @@ V.analyse = () => {
   const l = S.logs.find(x => x.id === ui.id); if (!l) return V.suivi(); const a = l.a, tr = S.p && S.race?.type === 'trail', alt = l.km + (l.dplus || 0) / 100;
   const sp = l.splits || [], mn = Math.min(...sp), mxs = Math.max(...sp);
   return `<button class="lien" data-a="nav" data-v="suivi">‹ Suivi</button><div><p class="mut">${cap(fd(l.date))}</p><h1>${h(a.titre)}</h1></div>
-<div class="card"><div class="g3"><div><div class="num" style="font-size:32px">${E.num(l.km)}</div><span class="mut">km</span></div><div><div class="num" style="font-size:32px">${E.fmtTime(l.min * 60)}</div><span class="mut">durée</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / l.km)}</div><span class="mut">par km</span></div>${l.dplus ? `<div><div class="num" style="font-size:32px">${l.dplus}</div><span class="mut">m D+</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / alt)}</div><span class="mut">équivalent plat</span></div>` : ''}${l.fc ? `<div><div class="num" style="font-size:32px">${l.fc}</div><span class="mut">bpm</span></div>` : ''}<div><div class="num" style="font-size:32px">${l.rpe}/10</div><span class="mut">effort</span></div></div></div>
+<div class="card"><div class="g3"><div><div class="num" style="font-size:32px">${E.num(l.km)}</div><span class="mut">km</span></div><div><div class="num" style="font-size:32px">${E.fmtTime(l.min * 60)}</div><span class="mut">durée</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / l.km)}</div><span class="mut">par km</span></div>${l.dplus ? `<div><div class="num" style="font-size:32px">${l.dplus}</div><span class="mut">m D+</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / alt)}</div><span class="mut">équivalent plat</span></div>` : ''}${l.fc ? `<div><div class="num" style="font-size:32px">${l.fc}</div><span class="mut">bpm</span></div>` : ''}<div><div class="num" style="font-size:32px">${l.rpe ? l.rpe + '/10' : '–'}</div><span class="mut">effort</span></div></div></div>
 ${sp.length > 1 ? `<div class="card"><h2>Allure par kilomètre</h2>${sp.map((x, i) => `<div class="row" style="gap:10px"><span class="mut" style="width:26px">${i + 1}</span><span style="flex:1"><i style="display:block;height:14px;border-radius:7px;background:light-dark(#1B4DD8,#7F9EF8);width:${mxs === mn ? 80 : 100 - (x - mn) / (mxs - mn) * 55}%"></i></span><span class="num" style="font-size:19px;width:44px;text-align:right">${E.fmtPace(x)}</span></div>`).join('')}<p class="mut">Plus la barre est longue, plus tu étais rapide.</p></div>` : ''}
+${l.src && !l.rpe ? `<div class="card"><h2>Comment c'était ?</h2><p class="mut">Facultatif. Un toucher aide à ajuster ton plan.</p><div class="g3">${[[3, 'Facile'], [6, 'Correct'], [8, 'Dur']].map(([n, t]) => `<button class="btn alt" data-a="ressenti" data-v="${l.id}|${n}">${t}</button>`).join('')}</div><button class="lien" data-a="modifier" data-v="${l.id}">J'ai eu une douleur ou un malaise</button></div>` : ''}
 ${l.trace?.length > 1 ? `<div class="card"><h2>Ton parcours</h2>${carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. Le tracé reste sur ton téléphone.</p></div>` : ''}
 ${a.notes.map(n => `<div class="card"><p>${h(n)}</p></div>`).join('')}
 ${a.props.map((x, i) => `<div class="deep"><h2>${h(x.titre)}</h2>${x.avant ? `<div class="num" style="font-size:36px"><span style="opacity:.6;text-decoration:line-through">${E.num(x.avant)} km</span> → ${E.num(x.apres)} km</div>` : ''}<p>${h(x.pourquoi)}</p>${x.rep ? `<p class="mut">${x.rep === 'oui' ? 'Plan modifié.' : 'Plan inchangé. Écoute tes sensations.'}</p>` : `<div class="g2"><button class="btn or" data-a="prop" data-v="${l.id}|${i}|oui">Accepter</button><button class="btn" style="background:#3A4A62" data-a="prop" data-v="${l.id}|${i}|non">Garder mon plan</button></div>`}</div>`).join('')}
@@ -158,13 +159,19 @@ V.suivi = () => {
   const t = today(), m0 = E.addD(t, -E.dow(t)), wk = [...Array(8)].map((_, i) => { const m = E.addD(m0, (i - 6) * 7), e = E.addD(m, 6), inn = x => x.date >= m && x.date <= e; return { m, f: S.logs.filter(inn).reduce((a, l) => a + l.km, 0), p: S.sessions.filter(s => inn(s)).reduce((a, s) => a + (s.km || 0), 0) }; }), mx = Math.max(10, ...wk.map(w => Math.max(w.f, w.p)));
   const tot = S.logs.reduce((a, l) => a + l.km, 0), pr = E.predict(S.p, S.race), prevu = S.sessions.filter(s => s.date < t && s.type !== 'race'), ok = prevu.filter(done).length, logs = [...S.logs].sort((a, b) => a.date < b.date ? 1 : -1);
   return `<h1>Suivi</h1>
+<button class="btn" data-a="nav" data-v="importer">Importer mes courses d'Exercice</button>${S.imp ? `<p class="mut">Dernier import : ${fd(S.imp)}.</p>` : ''}
 <div class="hero"><p style="font-weight:600">Temps probable, ${h(S.race?.nom || 'ta course')}</p>${pr ? `<div class="num" style="font-size:40px">${E.fmtTime(pr[0])} à ${E.fmtTime(pr[1])}</div><p class="mut">Estimation à partir de ton chrono${S.race.type === 'trail' ? ' et du dénivelé. Un terrain technique peut allonger ce temps.' : ', si tu es bien entraîné pour la distance.'}</p>` : `<p>Ajoute un chrono récent dans ton profil pour l'estimer.</p><button class="btn" data-a="nav" data-v="profil">Ajouter un chrono</button>`}</div>
 <div class="card"><h2>Kilomètres par semaine</h2><div class="bars" role="img" aria-label="Kilomètres courus et prévus par semaine">${wk.map(w => `<div><span>${w.f ? Math.round(w.f) : ''}</span><s style="height:${Math.max(w.p, w.f) / mx * 78}%"><u style="height:${w.f ? w.f / Math.max(w.p, w.f) * 100 : 0}%"></u></s><span>${+w.m.slice(8)}/${+w.m.slice(5, 7)}</span></div>`).join('')}</div><p class="mut">Orange : couru. Clair : prévu.</p></div>
 <div class="card g3" style="display:grid"><div><div class="num" style="font-size:30px">${E.num(tot)}</div><span class="mut">km au total</span></div><div><div class="num" style="font-size:30px">${S.logs.length}</div><span class="mut">${S.logs.length > 1 ? 'sorties' : 'sortie'}</span></div><div><div class="num" style="font-size:30px">${prevu.length ? Math.round(ok / prevu.length * 100) + ' %' : '–'}</div><span class="mut">du plan suivi</span></div></div>
 ${carteForme()}
-<div class="g2"><button class="btn" data-a="libre">Courir librement</button><button class="btn alt" data-a="noter" data-v="">Ajouter une sortie</button></div>
+<div class="g2"><button class="btn alt" data-a="libre">Courir avec l'iPhone</button><button class="btn alt" data-a="noter" data-v="">Saisir une sortie</button></div>
+
 <div class="card" style="gap:0"><h2 style="margin-bottom:4px">Historique</h2>${logs.length ? logs.slice(0, 60).map(l => `<button class="li" data-a="analyse" data-v="${l.id}"><span class="m"><b>${cap(fd(l.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</b><span class="mut">${h(l.a.titre)}</span></span><span class="num">${E.num(l.km)} km</span></button>`).join('') : '<p class="mut">Tes sorties apparaîtront ici.</p>'}</div>`;
 };
+V.importer = () => `<button class="lien" data-a="nav" data-v="suivi">‹ Suivi</button><h1>Importer mes courses</h1>
+${ui.imp != null ? `<div class="deep" role="status"><h2>Lecture en cours</h2><div class="num" id="imp-p" style="font-size:44px">${ui.imp} %</div><p>Garde l'application ouverte. Cela peut prendre quelques minutes.</p></div>` : `<p>Tes courses de l'app Exercice sont enregistrées dans Santé. L'application y reprend la distance, la durée, le dénivelé, le cœur et le parcours. Tu n'as rien à saisir.</p>
+<div class="card"><h2>1. Exporter depuis Santé</h2><ol><li>Ouvre l'app <b>Santé</b> et touche ta photo ou tes initiales, en haut à droite.</li><li>Tout en bas, touche <b>Exporter toutes les données de santé</b>, puis <b>Exporter</b>.</li><li>Attends quelques minutes, puis choisis <b>Enregistrer dans Fichiers</b>.</li></ol></div>
+<div class="card"><h2>2. Choisir le fichier ici</h2><button class="btn" data-a="fexport">Choisir l'export</button><p class="mut">Le fichier est lu sur ton iPhone, sans être envoyé ailleurs. Seules tes courses des 4 derniers mois et tes mesures de forme sont gardées. Les courses déjà importées ne sont pas doublées. Tu peux supprimer le fichier ensuite.</p></div>`}`;
 V.sante = () => `<button class="lien" data-a="nav" data-v="suivi">‹ Suivi</button><h1>Connecter Santé</h1>
 <p>Apple ne laisse pas une application web lire Santé directement. Un raccourci gratuit, à créer une seule fois, copie tes mesures. Tu les colles ensuite ici.</p>
 <div class="card"><h2>1. Importer</h2><p class="mut">Lance ton raccourci, puis reviens ici.</p><button class="btn" data-a="coller">Coller mes mesures</button><details><summary>Coller à la main</summary><form data-f="sante"><textarea name="tx" rows="6" required aria-label="Texte copié par le raccourci" placeholder="FC repos&#10;52&#10;54"></textarea><button class="btn alt">Importer ce texte</button></form></details></div>
@@ -217,7 +224,7 @@ function draw() {
   const v = !S.p && !['profil', 'accueil', 'restaure'].includes(ui.v) ? 'accueil' : ui.v;
   $('#vue').innerHTML = (V[v] || V.home)();
   const n = $('#nav'); n.hidden = !S.p;
-  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home' }[v] || v;
+  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home', importer: 'suivi' }[v] || v;
   n.innerHTML = [['home', "Aujourd'hui"], ['plan', 'Plan'], ['suivi', 'Suivi'], ['menus', 'Menus'], ['profil', 'Profil']].map(([k, l]) => `<button data-a="nav" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</button>`).join('');
 }
 
@@ -312,6 +319,29 @@ A.formeOui = () => { const al = E.alleger(S.p, S.sessions.filter(s => !done(s)),
 A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne change pas.'); };
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
 function importe(txt) { const d = E.lireSante(txt); if (!d) return toast("Aucune mesure reconnue. Vérifie les titres du raccourci."); S.sante = { ...d, date: today() }; if (d.poids[0]) S.p.poids = d.poids[0]; save(); go('suivi'); toast('Mesures importées.'); }
+A.fexport = () => $('#fexport').click();
+A.ressenti = v => { const [id, n] = v.split('|'), l = S.logs.find(x => x.id === id); l.rpe = +n; l.a = E.adapt(S.p, S.sessions, S.logs, l); save(); draw(); };
+A.modifier = v => { const l = S.logs.find(x => x.id === v); tmpTrace = { ...l, sec: l.min * 60, lid: l.id }; go('noter', { id: l.sid || '' }); };
+async function importeCourses(file) {
+  ui.imp = 0; go('importer');
+  try {
+    const r = await ImportSante.lire(file, E.addD(today(), -120), n => { ui.imp = n; const e = $('#imp-p'); if (e) e.textContent = n + ' %'; });
+    let neuf = 0; const limite = E.addD(today(), -45); let dernier = null;
+    for (const c of r.courses) {
+      if (S.logs.some(l => l.src === c.debut)) continue;
+      const jumeau = S.logs.find(l => !l.src && l.date === c.date && Math.abs(l.km - c.km) <= Math.max(0.5, c.km * 0.08));
+      let T = null; if (c.route && c.date >= limite) try { const g = await r.route(c.route); if (g) T = lireTrace(g); } catch {}
+      const plus = { src: c.debut, km: c.km, min: Math.round(c.min * 100) / 100, dplus: c.dplus || T?.dplus || 0, fc: c.fc, splits: T?.splits || [], trace: T?.trace || null };
+      let l = jumeau; if (l) Object.assign(l, plus);
+      else { const s = S.sessions.find(x => isRun(x) && x.date === c.date && !done(x)); l = { id: 'e' + c.debut.replace(/\D/g, ''), sid: s ? s.id : '', date: c.date, rpe: 0, sommeil: 0, douleur: 0, alerte: false, ...plus }; S.logs.push(l); }
+      neuf++; dernier = l;
+    }
+    for (const l of S.logs) if (l.src && (!l.a || l === dernier)) { l.a = E.adapt(S.p, S.sessions, S.logs.filter(x => x.date <= l.date), l); if (E.diff(l.date, today()) > 2) { l.a.props = []; l.a.notes = l.a.notes.filter(n => !/Rien à changer/.test(n)); } }
+    if (r.sante.repos.length || r.sante.vfc.length) S.sante = { ...r.sante, date: today() };
+    S.imp = today(); save(); ui.imp = null; go('suivi'); toast(neuf ? neuf + (neuf > 1 ? ' courses importées.' : ' course importée.') : r.courses.length ? 'Tes courses étaient déjà importées.' : 'Aucune course trouvée ces 4 derniers mois.');
+  } catch (e) { ui.imp = null; go('importer'); toast(e.message === 'ios' ? "Ton iPhone doit être à jour (iOS 16.4 ou plus) pour lire ce fichier." : "Ce fichier n'est pas un export de l'app Santé."); }
+}
+$('#fexport').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importeCourses(f); });
 const nf = x => { const n = parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 function restaure(txt) {
   try {
@@ -338,7 +368,8 @@ const Fm = {
     if (min / km < 2.3) return toast('Vérifie la durée : cette allure semble impossible.');
     const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
-    S.logs = S.logs.filter(x => !l.sid || x.sid !== l.sid); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); tmpTrace = null;
+    const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; }
+    S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); tmpTrace = null;
     if (l.a.stop) { S.stop = true; save(); return go('home'); } save(); go('analyse', { id: l.id, sup: 0 });
   },
   move: f => { const id = f.get('id'), d = f.get('nd'), e = E.move(S.p, S.sessions, id, d); if (e) return toast(e); const s = S.sessions.find(x => x.id === id), nid = d + '-' + s.type; if (d !== s.date && S.sessions.some(x => x.id === nid)) return toast('Une séance du même type existe déjà ce jour-là.'); S.sessions = S.sessions.map(x => x.id === id ? { ...x, date: d, id: nid, modif: true } : x).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); save(); toast('Séance déplacée.'); go('seance', { id: nid }); },
