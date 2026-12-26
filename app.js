@@ -7,8 +7,18 @@ const cap = s => s[0].toUpperCase() + s.slice(1), J = ['Lun', 'Mar', 'Mer', 'Jeu
 const trial = !!window.claude || /claude/.test(location.hostname); // version d'essai hébergée dans Claude : ni GPS, ni météo en ligne
 const vide = () => ({ v: 1, p: null, race: null, sessions: [], weeks: [], warn: [], logs: [], renfo: [], lieu: null, meteoMan: null, voix: true, stop: false, sauve: null, sante: null });
 let S = vide(), ui = { v: 'home', sem: 0 }, meteo = null, run = null, tmpTrace = null, storeOK = true;
-try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.v === 1) S = { ...S, ...x }; } catch { storeOK = false; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); storeOK = true; } catch { storeOK = false; toast("Impossible d'enregistrer sur cet appareil."); } };
+// Deux copies sur le téléphone : localStorage (rapide) et IndexedDB (écrite sur le disque aussitôt). La plus récente gagne au démarrage.
+const base = new Promise(ok => { try { const r = indexedDB.open(KEY, 1); r.onupgradeneeded = () => r.result.createObjectStore('etat'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
+const dbLit = async () => { const d = await base; if (!d) return null; return new Promise(ok => { try { const q = d.transaction('etat').objectStore('etat').get('S'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); } catch { ok(null); } }); };
+const dbEcrit = async v => { const d = await base; if (!d) return false; return new Promise(ok => { try { const t = d.transaction('etat', 'readwrite', { durability: 'strict' }); v ? t.objectStore('etat').put(v, 'S') : t.objectStore('etat').delete('S'); t.oncomplete = () => ok(true); t.onerror = t.onabort = () => ok(false); } catch { ok(false); } }); };
+const lsLit = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+let garde = null;
+const save = () => {
+  S.t = Date.now(); const txt = JSON.stringify(S); let a = false; try { localStorage.setItem(KEY, txt); a = localStorage.getItem(KEY) === txt; } catch {}
+  storeOK = a; garde = dbEcrit(JSON.parse(txt)).then(b => { storeOK = a || b; if (!storeOK) toast("Impossible d'enregistrer sur cet appareil."); return b; }); return garde;
+};
+const valide = x => x && x.v === 1 && x.p;
+const enIcone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, surIphone = /iPhone|iPad/.test(navigator.userAgent);
 let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3500); };
 const go = (v, o = {}) => { ui = { ...ui, ...o, v }; draw(); scrollTo(0, 0); };
 const isRun = s => s.type !== 'force', done = s => s.type === 'force' ? S.renfo.includes(s.id) : S.logs.find(l => l.sid === s.id);
@@ -24,7 +34,7 @@ V.accueil = () => `<div class="hero" style="padding:28px 20px"><h1 style="font-s
 <div class="prof" aria-hidden="true">${[8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5].map((f, i) => `<i class="${i && i < 13 && i % 2 ? 'z3' : ''}" style="flex:${f}"></i>`).join('')}</div>
 <button class="btn" data-a="debut">Créer mon plan</button></div>
 <div class="card"><h2>Avant de commencer</h2><ul><li>Tes données restent sur ce téléphone.</li><li>L'application donne des repères d'entraînement. Elle ne remplace pas un médecin.</li><li>Tu gardes toujours le dernier mot sur ton plan.</li></ul></div>
-<button class="lien" data-a="restaurer">J'ai déjà une sauvegarde</button>`;
+${!trial && surIphone && !enIcone() ? `<div class="warn">Tu es dans le navigateur, pas dans l'application installée. Les deux ne partagent pas leurs données. Si tu as déjà créé ton plan, ouvre l'icône Coach de ton écran d'accueil.</div>` : ''}<button class="lien" data-a="restaurer">J'ai déjà une sauvegarde</button>`;
 
 const F = (n, l, v, a = '') => `<label class="f">${l}<input name="${n}" id="f-${n}" value="${h(v ?? '')}" ${a}></label>`;
 const pick = (n, type, list, on) => `<div class="pick">${list.map(([v, l]) => `<label><input type="${type}" name="${n}" value="${v}" ${on(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
@@ -52,7 +62,7 @@ ${pick('sante', 'checkbox', [['coeur', 'Cœur ou tension'], ['diabete', 'Diabèt
 <label class="check"><input type="checkbox" name="accord" required ${S.p ? 'checked' : ''}><span>J'accepte que ces informations, dont mes données de santé, soient enregistrées sur ce téléphone. Je peux les effacer à tout moment.</span></label>
 <button class="btn">${S.p ? 'Mettre à jour mon plan' : 'Créer mon plan'}</button></form>
 ${S.p ? `<div class="card"><h2>Réglages et sauvegarde</h2><label class="check"><input type="checkbox" data-c="voix" ${S.voix ? 'checked' : ''}><span>Consignes vocales pendant les séances</span></label>
-<p class="mut">${S.sauve ? 'Dernière sauvegarde : ' + fd(S.sauve) + '.' : 'Aucune sauvegarde pour le moment.'} Si tu perds ton téléphone sans sauvegarde, ton historique est perdu.</p>
+<p class="mut">${S.t ? 'Enregistré sur ce téléphone le ' + new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(S.t)) + '. ' : ''}${S.sauve ? 'Dernière sauvegarde : ' + fd(S.sauve) + '.' : 'Aucune sauvegarde pour le moment.'} Si tu perds ton téléphone sans sauvegarde, ton historique est perdu.</p>
 <div class="g2"><button class="btn alt" data-a="sauver">Sauvegarder</button><button class="btn alt" data-a="restaurer">Restaurer</button></div>
 <button class="btn alt" data-a="agenda">Ajouter le plan à mon calendrier</button>
 <button class="lien" data-a="effacer" style="color:light-dark(#B3261E,#FFB4AB)">${ui.eff ? 'Appuie encore pour tout effacer' : 'Effacer toutes mes données'}</button></div>` : ''}`;
@@ -243,7 +253,7 @@ let lock = null, tick = null, watch = null, actx = null;
 const say = t => { if (!S.voix || !window.speechSynthesis) return; try { const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
 const bip = (f = 880) => { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.value = 0.25; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.25); } catch {} };
 const veille = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (ui.v === 'home') draw(); } } } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (S.p && (lsLit()?.t || 0) <= S.t) save(); return; } if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (ui.v === 'home') draw(); } } } });
 const ecoule = () => (run.acc + (run.t0 ? Date.now() - run.t0 : 0)) / 1000;
 function demarre(s) {
   run = { s, st: s ? steps(s) : [], t0: Date.now(), acc: 0, i: -1, pts: [], brk: false, gps: 'Recherche du GPS…', fin: false };
@@ -305,7 +315,7 @@ const A = {
   copier: async () => { const t = $('#cop'); try { await navigator.clipboard.writeText(t.value); toast('Copié.'); } catch { t.select(); toast('Texte sélectionné : copie-le.'); } },
   sauver: async () => { S.sauve = today(); const ok = await donne('coach-sauvegarde.json', JSON.stringify(S), 'application/json', 'Ta sauvegarde'); if (ok) { save(); if (ui.v !== 'copie') draw(); } },
   agenda: () => donne('plan-course.ics', ics(), 'text/calendar', 'Ton plan au format calendrier'),
-  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; try { localStorage.removeItem(KEY); } catch {} go('accueil', { eff: 0 }); },
+  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; try { localStorage.removeItem(KEY); } catch {} dbEcrit(null); go('accueil', { eff: 0 }); },
   reprise: () => { S.stop = false; S.p.avis = true; save(); draw(); },
   repas: v => { ui.repas = v; draw(); }, menu: v => { ui[v] = (ui[v] || 0) + 1; draw(); },
   geo: () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.lieu = { lat: +p.coords.latitude.toFixed(1), lon: +p.coords.longitude.toFixed(1), nom: 'Ta position' }; save(); chargeMeteo(true); }, () => { meteo = { err: 'Position refusée. Indique plutôt une ville.' }; draw(); }, { timeout: 15000 }) : 0,
@@ -380,6 +390,13 @@ document.addEventListener('submit', e => { e.preventDefault(); Fm[e.target.datas
 document.addEventListener('change', e => { if (e.target.dataset.c === 'voix') { S.voix = e.target.checked; save(); } });
 $('#ftrace').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { tmpTrace = lireTrace(await f.text()); draw(); toast('Fichier lu : ' + E.num(tmpTrace.km) + ' km.'); } catch { toast('Fichier illisible. Choisis un fichier GPX ou TCX avec horaires.'); } });
 $('#fsauve').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) restaure(await f.text()); });
-ui.jour = today(); draw(); chargeMeteo();
+(async () => {
+  const a = lsLit(), b = await Promise.race([dbLit(), new Promise(r => setTimeout(r, 2500, null))]);
+  const x = [a, b].filter(valide).sort((m, n) => (n.t || 0) - (m.t || 0))[0];
+  if (x) { S = { ...vide(), ...x }; save(); }
+  ui.jour = today(); draw(); chargeMeteo();
+  try { if (S.p) navigator.storage?.persist?.(); } catch {}
+})();
+addEventListener('pagehide', () => { if (S.p && (lsLit()?.t || 0) <= S.t) save(); });
 if (!trial && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
