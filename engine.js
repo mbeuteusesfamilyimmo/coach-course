@@ -249,6 +249,39 @@ const Engine = (() => {
     return null;
   }
 
+  // Réorganise la semaine quand la prochaine course tombe un autre jour. Rien n'est rattrapé.
+  function reporter(p, sessions, faits, today, date) {
+    const race = sessions.find(x => x.type === 'race'), hard = x => x.type === 'q' || x.type === 'long' || x.type === 'race', j = s => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(s + 'T12:00:00Z'));
+    if (date <= today) return { err: 'Choisis une date à venir.' };
+    if (diff(today, date) > 7) return { err: "Au-delà de 7 jours d'arrêt, mets à jour ton profil pour recalculer ton plan." };
+    if (race && diff(date, race.date) < 3) return { err: 'Ta course est trop proche : garde le programme prévu.' };
+    const libre = x => !faits.includes(x.id) && x.type !== 'race', txt = []; let S = [...sessions];
+    const out = S.filter(x => x.type !== 'force' && libre(x) && x.date >= today && x.date < date);
+    S = S.filter(x => !out.includes(x));
+    if (!S.some(x => x.type !== 'force' && x.date === date)) {
+      const next = S.filter(x => x.type === 'easy' && x.date > date && diff(date, x.date) <= 4)[0], src = out.find(x => !hard(x)) || out[0] || next;
+      if (src) {
+        const near = S.some(x => hard(x) && Math.abs(diff(date, x.date)) === 1), max = near ? 5 : 14;
+        S = S.filter(x => x !== src);
+        const km = Math.min(max, src.type === 'easy' ? src.km : Math.min(src.km, 8)), min = Math.max(15, Math.round(km * easySec(p) / 60 / 5) * 5);
+        const same = src.type === 'easy' && km === src.km;
+        S.push(same ? { ...src, id: date + '-easy', date, titre: 'Footing facile', modif: true } : { id: date + '-easy', date, type: 'easy', titre: 'Footing facile', desc: 'Reste vraiment facile.', km, min, dplus: 0, steps: [st('Course facile', min, 1, 'Tu peux parler sans effort')], modif: true });
+        txt.push('Footing facile de ' + num(km) + ' km ' + j(date) + '.');
+        const lend = S.find(x => x.type === 'easy' && libre(x) && x.date === addD(date, 1));
+        if (lend) { S = S.filter(x => x !== lend); txt.push('Footing du ' + j(lend.date) + ' retiré, pour ne pas enchaîner deux courses.'); }
+      }
+    } else txt.push('Ta course prévue ' + j(date) + ' ne change pas.');
+    for (const x of out.filter(hard)) txt.push('« ' + x.titre + ' » du ' + j(x.date) + ' : annulée, sans rattrapage.');
+    const f = S.find(x => x.type === 'force' && libre(x) && x.date === date);
+    if (f) {
+      const d = addD(date, 1), ok = !S.some(x => x.date === d) && !S.some(x => hard(x) && x.date === addD(d, 1)) && !(race && diff(d, race.date) <= 6);
+      S = S.filter(x => x !== f);
+      if (ok) { S.push({ ...f, id: d + '-force', date: d, modif: true }); txt.push('Renforcement déplacé au ' + j(d) + '.'); } else txt.push('Renforcement du ' + j(date) + ' retiré.');
+    }
+    S.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    return { sessions: S, txt };
+  }
+
   // ---------- Trace GPS ----------
   const hav = (a, b) => { const R = 6371000, r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
   function track(pts) {
@@ -323,6 +356,6 @@ const Engine = (() => {
   const fmtPace = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const fmtTime = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + String(m).padStart(2, '0') : m + ' min'; };
   const num = x => String(Math.round(x * 10) / 10).replace('.', ',');
-  return { addD, dow, diff, plan, paces, predict, gate, layout, adapt, apply, move, lireSante, forme, alleger, track, advise, bestHour, fmtPace, fmtTime, num, imc, load, RUN, hav };
+  return { addD, dow, diff, plan, paces, predict, gate, layout, adapt, apply, move, reporter, lireSante, forme, alleger, track, advise, bestHour, fmtPace, fmtTime, num, imc, load, RUN, hav };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

@@ -93,6 +93,7 @@ V.home = () => {
   if (!main) return o + `<div class="card"><h2>${j < 0 ? 'Course passée, bravo !' : 'Rien au programme'}</h2><p class="mut">Récupère une à deux semaines, puis choisis une nouvelle course dans ton profil.</p><button class="btn" data-a="nav" data-v="profil">Choisir une course</button></div>`;
   if (main.date !== t) o += `<p class="mut">${tod.length ? 'Séance du jour faite. ' : 'Repos aujourd\'hui. '}Prochaine séance ${E.diff(t, main.date) === 1 ? 'demain' : fd(main.date, { weekday: 'long' })} :</p>`;
   o += `<div class="hero"><div class="row" style="align-items:flex-start"><div><p style="font-weight:600">${h(main.desc)}</p><div class="num" style="font-size:${main.titre.length > 16 ? 38 : 48}px;margin-top:6px">${h(main.titre)}</div></div></div>${prof(main)}<p style="font-weight:600">${[main.min ? E.fmtTime(main.min * 60) : '', main.km ? E.num(main.km) + ' km' : '', main.dplus ? main.dplus + ' m D+' : ''].filter(Boolean).join(', ')}</p><button class="btn" data-a="seance" data-v="${main.id}">Voir la séance</button></div>`;
+  if (j > 3) o += `<button class="btn alt" data-a="nav" data-v="report">Changer le jour de ma prochaine course</button>`;
   if (isRun(main)) o += carteMeteo(main.date);
   for (const s of older) o += `<div class="card"><h3>${cap(fd(s.date, { weekday: 'long' }))} : ${h(s.titre)}</h3><p class="mut">As-tu fait cette séance ? Si tu l'as manquée, ne la rattrape pas.</p><button class="btn alt" data-a="noter" data-v="${s.id}">Je l'ai faite</button></div>`;
   const autres = [...tod.filter(s => s !== main), ...next.filter(s => s !== main)].slice(0, 3);
@@ -178,6 +179,13 @@ Poids
 [résultat 4]</textarea>
 <ol start="6"><li>Ajoute l'action « Copier dans le presse-papiers ».</li><li>Nomme le raccourci « Coach Santé ». Au premier lancement, autorise l'accès à Santé.</li></ol><p class="mut">Les noms exacts varient selon la version d'iOS.</p></div>
 <div class="card"><h2>Ce qui se passe ensuite</h2><p>Tes mesures restent sur ce téléphone. Si ton cœur au repos monte nettement, l'application propose d'alléger ta prochaine séance dure. Tu décides.</p>${S.sante ? '<button class="btn alt" data-a="santeRaz">Effacer mes mesures Santé</button>' : ''}</div>`;
+V.report = () => {
+  const d = ui.rd || E.addD(today(), 1), r = E.reporter(S.p, S.sessions, [...S.renfo, ...S.logs.map(l => l.sid)], today(), d), couru = S.logs.some(l => l.date === today());
+  return `<button class="lien" data-a="nav" data-v="home">‹ Aujourd'hui</button><h1>Ma prochaine course</h1><p>Choisis le jour : l'application réorganise ta semaine.</p>
+<div class="g2">${[1, 2, 3, 4, 5, 6].map(n => { const x = E.addD(today(), n); return `<button class="btn ${x === d ? '' : 'alt'}" aria-pressed="${x === d}" data-a="rd" data-v="${x}">${cap(fd(x, { weekday: 'long', day: 'numeric' }))}</button>`; }).join('')}</div>
+${r.err ? `<div class="warn">${h(r.err)}</div>` : `<div class="deep"><h2>Ce qui va changer</h2><ul>${(r.txt.length ? r.txt : ['Rien à modifier.']).map(x => `<li>${h(x)}</li>`).join('')}</ul><button class="btn or" data-a="rdOui">Appliquer</button></div>`}
+${couru ? '' : `<div class="card"><h2>Tu as couru aujourd'hui ?</h2><p class="mut">Enregistre ta sortie pour que ton suivi soit juste.</p><button class="btn alt" data-a="noter" data-v="">Enregistrer ma sortie</button></div>`}`;
+};
 V.menus = () => {
   const s = S.sessions.filter(x => x.date === today()), dur = s.some(x => ['q', 'long', 'race'].includes(x.type)), run = s.some(isRun), seance = ui.repas ? ui.repas === 's' : run, reg = S.p.regime || [], pro = S.p.sante.diabete || E.imc(S.p) < 18.5;
   const ch = (k, off) => { const L = MENUS[k].filter(m => reg.every(r => m[1].includes(r))); return L[(E.diff('2026-01-01', today()) + off + (ui['m' + k + off] || 0)) % L.length][0]; };
@@ -209,7 +217,7 @@ function draw() {
   const v = !S.p && !['profil', 'accueil', 'restaure'].includes(ui.v) ? 'accueil' : ui.v;
   $('#vue').innerHTML = (V[v] || V.home)();
   const n = $('#nav'); n.hidden = !S.p;
-  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi' }[v] || v;
+  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home' }[v] || v;
   n.innerHTML = [['home', "Aujourd'hui"], ['plan', 'Plan'], ['suivi', 'Suivi'], ['menus', 'Menus'], ['profil', 'Profil']].map(([k, l]) => `<button data-a="nav" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</button>`).join('');
 }
 
@@ -298,6 +306,8 @@ const A = {
   meteoRaz: () => { S.meteoMan = null; save(); draw(); }
 };
 A.coller = async () => { try { importe(await navigator.clipboard.readText()); } catch { const d = $('#vue details'); if (d) d.open = true; toast("Colle le texte dans la zone « Coller à la main »."); } };
+A.rd = v => { ui.rd = v; draw(); };
+A.rdOui = () => { const r = E.reporter(S.p, S.sessions, [...S.renfo, ...S.logs.map(l => l.sid)], today(), ui.rd || E.addD(today(), 1)); if (r.err) return; S.sessions = r.sessions; save(); toast('Ta semaine est réorganisée.'); go('home', { rd: '' }); };
 A.formeOui = () => { const al = E.alleger(S.p, S.sessions.filter(s => !done(s)), today()); if (al) S.sessions = E.apply(S.sessions, al.ch); save(); draw(); toast('Ta séance est allégée.'); };
 A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne change pas.'); };
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
