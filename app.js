@@ -345,9 +345,9 @@ const veille = async () => { try { lock = await navigator.wakeLock?.request('scr
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (S.p && (lsLit()?.t || 0) <= S.t) save(); return; } if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (['home', 'plan', 'menus', 'suivi'].includes(ui.v)) draw(); } } } });
 const ecoule = () => (run.acc + (run.t0 ? Date.now() - run.t0 : 0)) / 1000;
 function demarre(s, x) {
-  run = { s, st: x ? x.st : s ? steps(s) : [], t0: Date.now(), acc: x ? x.acc : 0, i: -1, pts: x ? x.pts : [], brk: !!x, gps: 'Recherche du GPS…', fin: false };
+  run = { s, st: x ? x.st : s ? steps(s) : [], t0: Date.now(), acc: x ? x.acc : 0, i: -1, pts: x ? x.pts : [], brk: !!x, gps: 'Recherche du GPS…', fin: false, suite: x?.suite || null };
   veille(); bip(); $('#plein').hidden = false; document.body.style.overflow = 'hidden';
-  $('#plein').innerHTML = `<div class="etape" id="r-n">Course libre</div><div class="num chr" id="r-t">0:00</div><p id="r-c" style="font-size:19px"></p><div class="g3"><div><div class="num" id="r-km">0,00</div><span class="mut">km</span></div><div><div class="num" id="r-al">–</div><span class="mut">par km</span></div><div><div class="num" id="r-tot">0:00</div><span class="mut">total</span></div></div><p class="mut" id="r-g"></p><p class="mut" id="r-s"></p><div style="flex:1"></div><div class="g2"><button class="btn or" data-a="pause" id="r-p">Pause</button><button class="btn" style="background:#26303D" data-a="passer" ${s ? '' : 'disabled'}>Étape suivante</button></div><button class="btn red" data-a="finir">Terminer</button><p class="mut">Garde cet écran allumé : l'iPhone coupe le GPS d'une application web quand il se verrouille. Avec une montre, laisse le téléphone et note ta séance ensuite.</p>`;
+  $('#plein').innerHTML = `<div class="etape" id="r-n">Course libre</div><div class="num chr" id="r-t">0:00</div><p id="r-c" style="font-size:19px"></p><div class="g3"><div><div class="num" id="r-km">0,00</div><span class="mut">km</span></div><div><div class="num" id="r-al">–</div><span class="mut">par km</span></div><div><div class="num" id="r-tot">0:00</div><span class="mut">total</span></div></div><p class="mut" id="r-g"></p><p class="mut" id="r-s"></p><div id="r-fin" role="alert" hidden></div><div style="flex:1"></div><div class="g2"><button class="btn or" data-a="pause" id="r-p" ${s && !run.suite ? '' : 'style="grid-column:1/-1"'}>Pause</button><button class="btn" style="background:#26303D" data-a="passer" id="r-e" ${s && !run.suite ? '' : 'hidden'}>Étape suivante</button></div><button class="btn red" data-a="finir" id="r-x">Terminer</button><p class="mut" id="r-a">Garde cet écran allumé : l'iPhone coupe le GPS d'une application web quand il se verrouille. Avec une montre, laisse le téléphone et note ta séance ensuite.</p>`;
   if (trial) run.gps = "Le GPS ne marche pas dans cette version d'essai. Le minuteur et la voix fonctionnent.";
   else if (navigator.geolocation) watch = navigator.geolocation.watchPosition(p => {
     const c = p.coords; run.gps = 'GPS : précision ' + Math.round(c.accuracy) + ' m'; if (!run.t0 || c.accuracy > 35) return;
@@ -362,13 +362,27 @@ function maj() {
   if (!run) return; const e = ecoule(), set = (i, t) => { const x = $(i); if (x && x.textContent !== t) x.textContent = t; };
   if (run.repos) { const r = 60 - e; set('#r-t', mmss(Math.ceil(r))); if (r <= 0 && !run.fin) { run.fin = true; bip(1200); say("C'est reparti"); ferme(); } return; }
   let a = 0, i = 0; while (i < run.st.length && e >= a + run.st[i].s) a += run.st[i++].s;
+  if (run.suite) i = run.st.length;
   const x = run.st[i];
   if (x) { set('#r-n', x.n); set('#r-c', x.t); const r = a + x.s - e; set('#r-t', mmss(Math.ceil(r))); set('#r-s', run.st[i + 1] ? 'Ensuite : ' + run.st[i + 1].n + ', ' + (run.st[i + 1].s >= 60 ? E.num(run.st[i + 1].s / 60) + ' min' : run.st[i + 1].s + ' s') : ''); if (r <= 3.2 && r > 0.2 && run.b !== Math.ceil(r) && run.t0) { run.b = Math.ceil(r); bip(660); } }
-  else { set('#r-n', run.s ? 'Séance terminée' : 'Course libre'); set('#r-t', mmss(e)); set('#r-c', run.s ? 'Tu peux continuer tranquillement ou terminer.' : ''); set('#r-s', ''); }
-  if (i !== run.i) { run.i = i; if (run.s) { bip(1100); say(x ? x.n + '. ' + (x.s >= 60 ? E.num(x.s / 60) + ' minutes' : x.s + ' secondes') + '. ' + x.t.replace('/km', 'par kilomètre') : 'Séance terminée. Bravo !'); } }
+  else if (run.suite) { set('#r-n', 'Au-delà du prévu'); set('#r-t', '+' + mmss(e - run.suite.e)); const k = (run.km || 0) - run.suite.km; set('#r-c', k >= 0.01 ? '+' + k.toFixed(2).replace('.', ',') + ' km de plus. Termine quand tu veux.' : 'Termine quand tu veux.'); set('#r-s', ''); }
+  else { set('#r-n', !run.s ? 'Course libre' : run.s.type === 'race' ? 'Course en cours' : 'Séance prévue terminée'); set('#r-t', mmss(e)); set('#r-c', ''); set('#r-s', ''); }
+  if (i !== run.i) { run.i = i; if (run.s && x) { bip(1100); say(x.n + '. ' + (x.s >= 60 ? E.num(x.s / 60) + ' minutes' : x.s + ' secondes') + '. ' + x.t.replace('/km', 'par kilomètre')); } }
   set('#r-tot', mmss(e)); set('#r-g', run.gps);
   if (Date.now() - (run.sv || 0) > 10000) { run.sv = Date.now(); gardeCourse(); }
-  if (run.pts.length > 1 && Date.now() - (run.calc || 0) > 2500) { run.calc = Date.now(); const T = E.track(run.pts), rec = E.track(run.pts.filter(q => q.t > Date.now() - 45000)); set('#r-km', T.km.toFixed(2).replace('.', ',')); set('#r-al', rec.km > 0.03 ? E.fmtPace(rec.sec / rec.km) : '–'); alerteAllure(x, rec); if (Math.floor(T.km) > (run.kmDit || 0)) { run.kmDit = Math.floor(T.km); say('Kilomètre ' + run.kmDit + ', en ' + E.fmtPace(T.splits[run.kmDit - 1]).replace(':', ' minutes ')); } }
+  if (run.pts.length > 1 && Date.now() - (run.calc || 0) > 2500) { run.calc = Date.now(); const T = E.track(run.pts), rec = E.track(run.pts.filter(q => q.t > Date.now() - 45000)); run.km = T.km; set('#r-km', T.km.toFixed(2).replace('.', ',')); set('#r-al', rec.km > 0.03 ? E.fmtPace(rec.sec / rec.km) : '–'); alerteAllure(x, rec); if (Math.floor(T.km) > (run.kmDit || 0)) { run.kmDit = Math.floor(T.km); say('Kilomètre ' + run.kmDit + ', en ' + E.fmtPace(T.splits[run.kmDit - 1]).replace(':', ' minutes ')); } }
+  propose(e, i >= run.st.length && run.st.length > 0);
+}
+// Durée ou distance prévue atteinte : l'application conseille d'arrêter, mais l'enregistrement continue jusqu'au choix du coureur.
+function propose(e, fini) {
+  const s = run.s; if (!s || s.type === 'race' || run.fin || run.suite) return;
+  const km = s.km && (run.km || 0) >= s.km; if (!fini && !(km && s.type !== 'q')) return; // en fractionné, on attend la fin des étapes
+  run.fin = true; const reste = s.km && run.km ? s.km - run.km : 0;
+  const t = km ? 'Distance prévue atteinte : ' + E.num(s.km) + ' km' : s.min && e >= s.min * 58 ? 'Durée prévue atteinte : ' + E.fmtTime(s.min * 60) : 'Séance prévue terminée';
+  const c = 'Je te conseille de t\'arrêter ici.' + (!km && reste >= 0.3 ? ' Il restait ' + E.num(reste) + ' km sur la distance prévue.' : '');
+  $('#r-fin').innerHTML = `<b>${t}</b><p>${c} Si tu veux aller plus loin, tout reste enregistré.</p><div class="g2"><button class="btn or" data-a="poursuivre">Poursuivre</button><button class="btn red" data-a="finir">Terminer</button></div>`;
+  for (const k of ['#r-x', '#r-a', '#r-g', '#r-s']) $(k).hidden = true; $('#r-e').hidden = true; $('#r-p').style.gridColumn = '1 / -1'; $('#r-fin').hidden = false; $('#r-fin').scrollIntoView({ block: 'nearest' });
+  bip(1200); setTimeout(() => bip(1200), 400); say(t.replace(' km', ' kilomètres') + '. Je te conseille de t\'arrêter. Tu peux aussi poursuivre.');
 }
 // Alerte vocale d'allure, sur le plat seulement : trop vite en facile, hors cible en effort.
 function alerteAllure(x, rec) {
@@ -385,7 +399,7 @@ function guide(L, fin) { gd = { L, i: -1, cb: fin, p: 0 }; veille(); document.bo
 function suivant() { const x = gd.L[++gd.i]; if (!x) return finGuide(true); gd.b = 0; gd.p = 0; gd.fin = Date.now() + x.s * 1000; $('#g-n').textContent = x.n; $('#g-c').textContent = x.t; $('#g-t').textContent = x.s ? mmss(x.s) : x.t.match(/(\d+) répétitions/)?.[1] || ''; $('#g-b').textContent = x.s ? 'Passer' : 'Série terminée'; $('#g-p').hidden = !x.s; const n = gd.L.slice(gd.i + 1).find(y => !y.r); const v = x.a ? x : n; if (v?.a) Anim.joue($('#g-a'), v.a, /gauche/.test(v.n), v.n); else { Anim.stop(); $('#g-a').innerHTML = ''; } $('#g-s').textContent = n ? 'Ensuite : ' + n.n : 'Dernier exercice'; bip(1100); say(x.n + '. ' + (x.s ? '' : x.t)); }
 function finGuide(ok) { const f = gd?.cb; Anim.stop(); clearInterval(tick); gd = null; $('#plein').hidden = true; document.body.style.overflow = ''; try { lock?.release(); } catch {} lock = null; if (ok) { say('Terminé. Bravo !'); f?.(); } }
 // Course en cours : gardée toutes les 10 secondes pour survivre à une fermeture.
-const RK = KEY + '-course', oublie = () => { try { localStorage.removeItem(RK); } catch {} }, gardeCourse = () => { if (run && !run.repos) try { localStorage.setItem(RK, JSON.stringify({ sid: run.s?.id || '', st: run.st, acc: run.acc + (run.t0 ? Date.now() - run.t0 : 0), pts: run.pts, at: Date.now() })); } catch {} };
+const RK = KEY + '-course', oublie = () => { try { localStorage.removeItem(RK); } catch {} }, gardeCourse = () => { if (run && !run.repos) try { localStorage.setItem(RK, JSON.stringify({ sid: run.s?.id || '', st: run.st, suite: run.suite, acc: run.acc + (run.t0 ? Date.now() - run.t0 : 0), pts: run.pts, at: Date.now() })); } catch {} };
 const lireCourse = () => { try { const x = JSON.parse(localStorage.getItem(RK)); return x && x.acc > 6e4 && Date.now() - x.at < 432e5 ? { ...x, pts: x.pts.map(p => ({ ...p, ele: p.ele ?? NaN })) } : null; } catch { return null; } };
 // ---------- Fichiers ----------
 function lireTrace(txt) {
@@ -419,6 +433,7 @@ const A = {
   repos1: () => { run = { repos: true, st: [], t0: Date.now(), acc: 0, pts: [] }; bip(); $('#plein').hidden = false; $('#plein').innerHTML = '<div class="etape">Repos</div><div class="num chr" id="r-t">1:00</div><div style="flex:1"></div><button class="btn" data-a="fermer">Passer</button>'; tick = setInterval(maj, 250); },
   fermer: ferme, courir: v => demarre(S.sessions.find(s => s.id === v)), libre: () => demarre(null),
   pause: () => { if (run.t0) { run.acc += Date.now() - run.t0; run.t0 = 0; run.brk = true; $('#r-p').textContent = 'Reprendre'; say('Pause'); } else { run.t0 = Date.now(); $('#r-p').textContent = 'Pause'; say('Reprise'); } },
+  poursuivre: () => { if (!run) return; run.suite = { e: ecoule(), km: run.km || 0 }; $('#r-fin').hidden = true; for (const k of ['#r-x', '#r-a', '#r-g', '#r-s']) $(k).hidden = false; say('On continue. Termine quand tu veux.'); maj(); gardeCourse(); },
   passer: () => { let a = 0; for (let i = 0; i <= run.i && i < run.st.length; i++) a += i < run.i ? run.st[i].s : 0; const x = run.st[run.i]; if (x) { const e = ecoule(); run.st = run.st.map((y, k) => k === run.i ? { ...y, s: Math.max(0.01, e - a) } : y); run.i = -2; maj(); } },
   finir: () => { oublie(); const sec = ecoule(), pts = run.pts, T = pts.length > 1 ? E.track(pts) : null, s = run.s; ferme(); say('Séance terminée'); tmpTrace = { km: T ? T.km : 0, sec, dplus: T?.dplus || 0, fc: 0, splits: T?.splits || [], trace: T ? reduit(pts) : null, date: today() }; go('noter', { id: s ? s.id : '' }); if (!T) { const k = $('#f-lkm'); if (k) k.value = ''; } },
   prop: v => { const [id, i, r] = v.split('|'), l = S.logs.find(x => x.id === id), p = l.a.props[i]; p.rep = r; if (r === 'oui') S.sessions = E.apply(S.sessions, p.ch.filter(c => !done(S.sessions.find(s => s.id === c.id) || {}))); save(); draw(); toast(r === 'oui' ? 'Ton plan est modifié.' : 'Ton plan ne change pas.'); },
