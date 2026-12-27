@@ -105,6 +105,7 @@ V.home = () => {
   if (main.date !== t) o += `<p class="mut">${tod.length ? 'Séance du jour faite. ' : 'Repos aujourd\'hui. '}Prochaine séance ${E.diff(t, main.date) === 1 ? 'demain' : fd(main.date, { weekday: 'long' })} :</p>`;
   o += `<div class="hero"><div class="row" style="align-items:flex-start"><div><p style="font-weight:600">${h(main.desc)}</p><div class="num" style="font-size:${main.titre.length > 16 ? 38 : 48}px;margin-top:6px">${h(main.titre)}</div></div></div>${prof(main)}<p style="font-weight:600">${[main.min ? E.fmtTime(main.min * 60) : '', main.km ? E.num(main.km) + ' km' : '', main.dplus ? main.dplus + ' m D+' : ''].filter(Boolean).join(', ')}</p><button class="btn" data-a="seance" data-v="${main.id}">Voir la séance</button></div>`;
   if (j > 3) o += `<button class="btn alt" data-a="nav" data-v="report">Changer le jour de ma prochaine course</button>`;
+  o += `<button class="btn alt" data-a="capture">J'ai couru : ajouter ma capture</button>`;
   if (isRun(main)) o += carteMeteo(main.date);
   for (const s of older) o += `<div class="card"><h3>${cap(fd(s.date, { weekday: 'long' }))} : ${h(s.titre)}</h3><p class="mut">As-tu fait cette séance ? Si tu l'as manquée, ne la rattrape pas.</p><button class="btn alt" data-a="noter" data-v="${s.id}">Je l'ai faite</button></div>`;
   o += carteConseils();
@@ -144,7 +145,7 @@ V.renfo = s => `<button class="lien" data-a="nav" data-v="plan">‹ Plan</button
 V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
-<div class="card"><h3>Remplir depuis un fichier</h3><p class="mut">Fichier GPX ou TCX, exporté depuis Strava ou Garmin par exemple.</p><button class="btn alt" data-a="trace">Choisir un fichier</button></div>
+${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${E.num(t.km)} km en ${E.fmtTime(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. Vérifie les chiffres, puis choisis ton effort.</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme ou Santé. L'image est lue sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
 <form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}"><input type="hidden" name="lid" value="${t?.lid || ''}">
 <div class="g2">${F('ld', 'Date', t?.date || (s && s.date <= today() ? s.date : today()), `type="date" max="${today()}" required`)}${F('lkm', 'Distance (km)', t ? Math.round(t.km * 100) / 100 : '', 'type="number" inputmode="decimal" step="0.01" min="0.1" max="250" required')}</div>
 <div class="g3">${F('lh', 'Heures', t ? Math.floor(t.sec / 3600) : 0, 'type="number" inputmode="numeric" min="0" max="48"')}${F('lm', 'Minutes', t ? Math.floor(t.sec % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59" required')}${F('ldp', 'D+ (m)', t?.dplus || '', 'type="number" inputmode="numeric" min="0" max="9000"')}</div>
@@ -171,7 +172,7 @@ V.suivi = () => {
   const t = today(), m0 = E.addD(t, -E.dow(t)), wk = [...Array(8)].map((_, i) => { const m = E.addD(m0, (i - 6) * 7), e = E.addD(m, 6), inn = x => x.date >= m && x.date <= e; return { m, f: S.logs.filter(inn).reduce((a, l) => a + l.km, 0), p: S.sessions.filter(s => inn(s)).reduce((a, s) => a + (s.km || 0), 0) }; }), mx = Math.max(10, ...wk.map(w => Math.max(w.f, w.p)));
   const tot = S.logs.reduce((a, l) => a + l.km, 0), pr = E.predict(S.p, S.race), prevu = S.sessions.filter(s => s.date < t && s.type !== 'race'), ok = prevu.filter(done).length, logs = [...S.logs].sort((a, b) => a.date < b.date ? 1 : -1);
   return `<h1>Suivi</h1>
-<button class="btn" data-a="nav" data-v="importer">Importer mes courses d'Exercice</button>${S.imp ? `<p class="mut">Dernier import : ${fd(S.imp)}.</p>` : ''}
+<button class="btn" data-a="capture">Ajouter ma course avec une capture</button><button class="lien" data-a="nav" data-v="importer">Importer tout mon historique depuis Santé</button>${S.imp ? `<p class="mut">Dernier import : ${fd(S.imp)}.</p>` : ''}
 <div class="hero"><p style="font-weight:600">Temps probable, ${h(S.race?.nom || 'ta course')}</p>${pr ? `<div class="num" style="font-size:40px">${E.fmtTime(pr[0])} à ${E.fmtTime(pr[1])}</div><p class="mut">Estimation à partir de ton chrono${S.race.type === 'trail' ? ' et du dénivelé. Un terrain technique peut allonger ce temps.' : ', si tu es bien entraîné pour la distance.'}</p>` : `<p>Ajoute un chrono récent dans ton profil pour l'estimer.</p><button class="btn" data-a="nav" data-v="profil">Ajouter un chrono</button>`}</div>
 <div class="card"><h2>Kilomètres par semaine</h2><div class="bars" role="img" aria-label="Kilomètres courus et prévus par semaine">${wk.map(w => `<div><span>${w.f ? Math.round(w.f) : ''}</span><s style="height:${Math.max(w.p, w.f) / mx * 78}%"><u style="height:${w.f ? w.f / Math.max(w.p, w.f) * 100 : 0}%"></u></s><span>${+w.m.slice(8)}/${+w.m.slice(5, 7)}</span></div>`).join('')}</div><p class="mut">Orange : couru. Clair : prévu.</p></div>
 <div class="card g3" style="display:grid"><div><div class="num" style="font-size:30px">${E.num(tot)}</div><span class="mut">km au total</span></div><div><div class="num" style="font-size:30px">${S.logs.length}</div><span class="mut">${S.logs.length > 1 ? 'sorties' : 'sortie'}</span></div><div><div class="num" style="font-size:30px">${prevu.length ? Math.round(ok / prevu.length * 100) + ' %' : '–'}</div><span class="mut">du plan suivi</span></div></div>
@@ -332,6 +333,19 @@ A.formeOui = () => { const al = E.alleger(S.p, S.sessions.filter(s => !done(s)),
 A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne change pas.'); };
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
 function importe(txt) { const d = E.lireSante(txt); if (!d) return toast("Aucune mesure reconnue. Vérifie les titres du raccourci."); S.sante = { ...d, date: today() }; if (d.poids[0]) S.p.poids = d.poids[0]; autoForme(); save(); go('suivi'); toast('Mesures importées.'); }
+A.capture = () => $('#fcapture').click();
+async function lireCapture(file) {
+  const pl = $('#plein'); pl.hidden = false; pl.innerHTML = '<div class="etape">Lecture de ta capture</div><div class="num chr" id="cap-p">0 %</div><p>La première lecture télécharge le lecteur de texte, environ 5 Mo.</p>';
+  try {
+    const r = await Capture.image(file, n => { const e = $('#cap-p'); if (e) e.textContent = n + ' %'; }); pl.hidden = true;
+    if (!r.km) return toast("Je n'ai pas trouvé la distance et la durée. Essaie une capture du résumé de la course.");
+    const d = r.date && r.date <= today() ? r.date : today(), deja = S.logs.find(l => l.date === d && Math.abs(l.km - r.km) <= Math.max(0.3, r.km * 0.06));
+    if (deja) { go('analyse', { id: deja.id, sup: 0 }); return toast('Cette course est déjà enregistrée.'); }
+    const s = S.sessions.find(x => isRun(x) && x.date === d && !done(x));
+    tmpTrace = { km: r.km, sec: r.min * 60, dplus: r.dplus, fc: r.fc, fcmax: r.fcmax, date: d, capture: true, double: r.double }; go('noter', { id: s ? s.id : '' });
+  } catch { pl.hidden = true; toast(navigator.onLine ? "Lecture impossible. Essaie une autre capture." : 'Connecte-toi à internet pour la première lecture.'); }
+}
+$('#fcapture').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) lireCapture(f); });
 A.fexport = () => $('#fexport').click();
 A.ressenti = v => { const [id, n] = v.split('|'), l = S.logs.find(x => x.id === id); for (const x of l.a.props) if (x.rep === 'auto') remet(x); l.rpe = +n; l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); save(); draw(); };
 A.modifier = v => { const l = S.logs.find(x => x.id === v); tmpTrace = { ...l, sec: l.min * 60, lid: l.id }; go('noter', { id: l.sid || '' }); };
@@ -388,7 +402,7 @@ const Fm = {
   log: f => {
     const km = nf(f.get('lkm')), min = nf(f.get('lh')) * 60 + nf(f.get('lm')); if (!km || !min) return toast('Indique la distance et la durée.');
     if (min / km < 2.3) return toast('Vérifie la durée : cette allure semble impossible.');
-    const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null };
+    const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
     const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; }
     S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); tmpTrace = null;
