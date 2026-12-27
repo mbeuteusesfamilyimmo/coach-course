@@ -404,7 +404,7 @@ const Fm = {
     rebuild(); toast('Ton plan est prêt.'); go(E.gate(S.p) ? 'home' : 'plan');
   },
   log: f => {
-    const km = nf(f.get('lkm')), min = nf(f.get('lh')) * 60 + nf(f.get('lm')); if (!km || !min) return toast('Indique la distance et la durée.');
+    const km = nf(f.get('lkm')), mn = nf(f.get('lh')) * 60 + nf(f.get('lm')), min = tmpTrace && Math.floor(tmpTrace.sec / 60) === mn ? Math.round(tmpTrace.sec / 0.6) / 100 : mn; if (!km || !min) return toast('Indique la distance et la durée.');
     if (min / km < 2.3) return toast('Vérifie la durée : cette allure semble impossible.');
     const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
