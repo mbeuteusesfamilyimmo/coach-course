@@ -10,8 +10,16 @@ let S = vide(), ui = { v: 'home', sem: 0 }, meteo = null, run = null, tmpTrace =
 // Deux copies sur le téléphone : localStorage (rapide) et IndexedDB (écrite sur le disque aussitôt). La plus récente gagne au démarrage.
 const base = new Promise(ok => { try { const r = indexedDB.open(KEY, 1); r.onupgradeneeded = () => r.result.createObjectStore('etat'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
 const dbLit = async () => { const d = await base; if (!d) return null; return new Promise(ok => { try { const q = d.transaction('etat').objectStore('etat').get('S'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); } catch { ok(null); } }); };
-const dbEcrit = async v => { const d = await base; if (!d) return false; return new Promise(ok => { try { const t = d.transaction('etat', 'readwrite', { durability: 'strict' }); v ? t.objectStore('etat').put(v, 'S') : t.objectStore('etat').delete('S'); t.oncomplete = () => ok(true); t.onerror = t.onabort = () => ok(false); } catch { ok(false); } }); };
+const dbEcrit = async v => { const d = await base; if (!d) return false; return new Promise(ok => { try { const t = d.transaction('etat', 'readwrite', { durability: 'strict' }); v ? t.objectStore('etat').put(v, 'S') : t.objectStore('etat').clear(); t.oncomplete = () => ok(true); t.onerror = t.onabort = () => ok(false); } catch { ok(false); } }); };
 const lsLit = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+// Cartes de parcours : images réduites, gardées à part dans IndexedDB.
+const IMG = {}, imgOK = x => typeof x === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x);
+const imgEcrit = async (id, v) => { if (v) IMG[id] = v; else delete IMG[id]; const d = await base; if (!d) return false; return new Promise(ok => { try { const t = d.transaction('etat', 'readwrite', { durability: 'strict' }), o = t.objectStore('etat'); v ? o.put(v, 'carte-' + id) : o.delete('carte-' + id); t.oncomplete = () => ok(true); t.onerror = t.onabort = () => ok(false); } catch { ok(false); } }); };
+const imgLit = async () => { const d = await base; if (!d) return; await new Promise(ok => { try { const q = d.transaction('etat').objectStore('etat').openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return ok(); if (String(c.key).startsWith('carte-') && imgOK(c.value)) IMG[String(c.key).slice(6)] = c.value; c.continue(); }; q.onerror = () => ok(); } catch { ok(); } }); };
+async function imgReduit(file) {
+  const u = URL.createObjectURL(file);
+  try { const i = await new Promise((ok, no) => { const x = new Image(); x.onload = () => ok(x); x.onerror = no; x.src = u; }), k = Math.min(1, 800 / i.naturalWidth), tel = i.naturalHeight / i.naturalWidth > 1.9, y = tel ? i.naturalHeight * 0.05 : 0, hh = i.naturalHeight - y, c = document.createElement('canvas'); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(Math.min(hh * k, 2400)); c.getContext('2d').drawImage(i, 0, y, i.naturalWidth, c.height / k, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.72); } finally { URL.revokeObjectURL(u); }
+}
 let garde = null;
 const save = () => {
   S.t = Date.now(); const txt = JSON.stringify(S); let a = false; try { localStorage.setItem(KEY, txt); a = localStorage.getItem(KEY) === txt; } catch {}
@@ -84,6 +92,12 @@ function carte(t) {
   const P = t.map((_, i) => [(ox + (X[i] - x0) * k).toFixed(1), (oy + (Y[i] - y0) * k).toFixed(1)]), z = P[P.length - 1];
   return `<svg viewBox="0 0 320 220" width="100%" role="img" aria-label="Tracé GPS de la sortie"><polyline points="${P.map(p => p.join(',')).join(' ')}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${P[0][0]}" cy="${P[0][1]}" r="7" fill="#2E8B6B"/><circle cx="${z[0]}" cy="${z[1]}" r="7" fill="#FF7A2F"/></svg>`;
 }
+const mini = l => { if (l.trace?.length > 1) { const m = carte(l.trace).match(/points="([^"]+)"/)[1]; return `<svg viewBox="0 0 320 220" width="58" height="44" style="flex:none;background:var(--bg);border-radius:10px" aria-hidden="true"><polyline points="${m}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/></svg>`; } return IMG[l.id] ? `<img src="${IMG[l.id]}" alt="" width="58" height="44" style="flex:none;object-fit:cover;border-radius:10px">` : ''; };
+function parcours(l) {
+  if (l.trace?.length > 1) return `<div class="card"><h2>Ton parcours</h2>${carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. Le tracé reste sur ton téléphone.</p></div>`;
+  if (IMG[l.id]) return `<div class="card"><h2>Ton parcours</h2><img src="${IMG[l.id]}" alt="Carte du parcours" style="width:100%;border-radius:14px;display:block"><button class="lien" data-a="carte" data-v="${l.id}">Changer la carte</button></div>`;
+  return `<div class="card"><h2>Ton parcours</h2><p class="mut">Dans Forme, ouvre la course, touche l'icône de carte en haut et fais une capture.</p><button class="btn alt" data-a="carte" data-v="${l.id}">Ajouter la carte</button></div>`;
+}
 function carteForme(plein) {
   const d = S.sante; if (!d) return `<div class="card"><h2>Ta forme avec Santé</h2><p class="mut">Suis ton cœur au repos et ta récupération avec les mesures de ton iPhone et de ta montre.</p><button class="btn alt" data-a="nav" data-v="sante">Connecter Santé</button></div>`;
   const f = E.forme(d), vieux = E.diff(d.date, today()), al = f.signes.length && !d.modif && vieux <= 1 && d.refus !== today() ? E.alleger(S.p, S.sessions.filter(s => !done(s)), today()) : null, c = d.repos.slice(0, 14).reverse(), mn = Math.min(...c) - 4, mx = Math.max(...c);
@@ -145,7 +159,7 @@ V.renfo = s => `<button class="lien" data-a="nav" data-v="plan">‹ Plan</button
 V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
-${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${String(t.km).replace('.', ',')} km en ${duree(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. ${t.doute ? '<b>La lecture est incertaine : contrôle bien chaque chiffre</b>, puis choisis ton effort.' : 'Vérifie les chiffres, puis choisis ton effort.'}</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme ou Santé. L'image est lue sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
+${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${String(t.km).replace('.', ',')} km en ${duree(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. ${t.doute ? '<b>La lecture est incertaine : contrôle bien chaque chiffre</b>, puis choisis ton effort.' : 'Vérifie les chiffres, puis choisis ton effort.'}${t.img ? ' Ta carte est jointe.' : ''}</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme. Choisis aussi la capture de la carte pour garder ton parcours. Les images restent sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
 <form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}"><input type="hidden" name="lid" value="${t?.lid || ''}">
 <div class="g2">${F('ld', 'Date', t?.date || (s && s.date <= today() ? s.date : today()), `type="date" max="${today()}" required`)}${F('lkm', 'Distance (km)', t ? Math.round(t.km * 100) / 100 : '', 'type="number" inputmode="decimal" step="0.01" min="0.1" max="250" required')}</div>
 <div class="g3">${F('lh', 'Heures', t ? Math.floor(Math.round(t.sec) / 3600) : 0, 'type="number" inputmode="numeric" min="0" max="48"')}${F('lm', 'Minutes', t ? Math.floor(Math.round(t.sec) % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59" required')}${F('lse', 'Secondes', t ? Math.round(t.sec) % 60 : 0, 'type="number" inputmode="numeric" min="0" max="59"')}</div>
@@ -164,7 +178,7 @@ V.analyse = () => {
 <div class="card"><div class="g3"><div><div class="num" style="font-size:32px">${String(Math.round(l.km * 100) / 100).replace('.', ',')}</div><span class="mut">km</span></div><div><div class="num" style="font-size:32px">${duree(l.min * 60)}</div><span class="mut">durée</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / l.km)}</div><span class="mut">par km</span></div>${l.dplus ? `<div><div class="num" style="font-size:32px">${l.dplus}</div><span class="mut">m D+</span></div><div><div class="num" style="font-size:32px">${E.fmtPace(l.min * 60 / alt)}</div><span class="mut">équivalent plat</span></div>` : ''}${l.fc ? `<div><div class="num" style="font-size:32px">${l.fc}</div><span class="mut">bpm</span></div>` : ''}<div><div class="num" style="font-size:32px">${l.rpe ? l.rpe + '/10' : '–'}</div><span class="mut">effort</span></div></div></div>
 ${sp.length > 1 ? `<div class="card"><h2>Allure par kilomètre</h2>${sp.map((x, i) => `<div class="row" style="gap:10px"><span class="mut" style="width:26px">${i + 1}</span><span style="flex:1"><i style="display:block;height:14px;border-radius:7px;background:light-dark(#1B4DD8,#7F9EF8);width:${mxs === mn ? 80 : 100 - (x - mn) / (mxs - mn) * 55}%"></i></span><span class="num" style="font-size:19px;width:44px;text-align:right">${E.fmtPace(x)}</span></div>`).join('')}<p class="mut">Plus la barre est longue, plus tu étais rapide.</p></div>` : ''}
 ${l.src && !l.rpe ? `<div class="card"><h2>Comment c'était ?</h2><p class="mut">Facultatif. Un toucher aide à ajuster ton plan.</p><div class="g3">${[[3, 'Facile'], [6, 'Correct'], [8, 'Dur']].map(([n, t]) => `<button class="btn alt" data-a="ressenti" data-v="${l.id}|${n}">${t}</button>`).join('')}</div><button class="lien" data-a="modifier" data-v="${l.id}">J'ai eu une douleur ou un malaise</button></div>` : ''}
-${l.trace?.length > 1 ? `<div class="card"><h2>Ton parcours</h2>${carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. Le tracé reste sur ton téléphone.</p></div>` : ''}
+${parcours(l)}
 ${a.notes.map(n => `<div class="card"><p>${h(n)}</p></div>`).join('')}
 ${a.props.map((x, i) => `<div class="deep"><h2>${h(x.titre)}</h2>${x.avant ? `<div class="num" style="font-size:36px"><span style="opacity:.6;text-decoration:line-through">${E.num(x.avant)} km</span> → ${E.num(x.apres)} km</div>` : ''}<p>${h(x.pourquoi)}</p>${x.rep ? `<p class="mut">${x.rep === 'auto' ? `Ton plan a été modifié automatiquement.</p><button class="btn" style="background:#3A4A62" data-a="annule" data-v="${l.id}|${i}">Annuler ce changement</button><p>` : x.rep === 'oui' ? 'Plan modifié.' : 'Plan inchangé. Écoute tes sensations.'}</p>` : `<div class="g2"><button class="btn or" data-a="prop" data-v="${l.id}|${i}|oui">Accepter</button><button class="btn" style="background:#3A4A62" data-a="prop" data-v="${l.id}|${i}|non">Garder mon plan</button></div>`}</div>`).join('')}
 <div class="g2"><button class="btn alt" data-a="partager" data-v="${l.id}">Copier le résumé</button><button class="btn alt" data-a="suppr" data-v="${l.id}">${ui.sup === l.id ? 'Confirmer' : 'Supprimer'}</button></div>`;
@@ -181,7 +195,7 @@ ${carteConseils()}
 ${carteForme()}
 <div class="g2"><button class="btn alt" data-a="libre">Courir avec l'iPhone</button><button class="btn alt" data-a="noter" data-v="">Saisir une sortie</button></div>
 
-<div class="card" style="gap:0"><h2 style="margin-bottom:4px">Historique</h2>${logs.length ? logs.slice(0, 60).map(l => `<button class="li" data-a="analyse" data-v="${l.id}"><span class="m"><b>${cap(fd(l.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</b><span class="mut">${h(l.a.titre)}</span></span><span class="num">${E.num(l.km)} km</span></button>`).join('') : '<p class="mut">Tes sorties apparaîtront ici.</p>'}</div>`;
+<div class="card" style="gap:0"><h2 style="margin-bottom:4px">Historique</h2>${logs.length ? logs.slice(0, 60).map(l => `<button class="li" data-a="analyse" data-v="${l.id}">${mini(l)}<span class="m"><b>${cap(fd(l.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</b><span class="mut">${h(l.a.titre)}</span></span><span class="num">${E.num(l.km)} km</span></button>`).join('') : '<p class="mut">Tes sorties apparaîtront ici.</p>'}</div>`;
 };
 V.importer = () => `<button class="lien" data-a="nav" data-v="suivi">‹ Suivi</button><h1>Importer mes courses</h1>
 ${ui.imp != null ? `<div class="deep" role="status"><h2>Lecture en cours</h2><div class="num" id="imp-p" style="font-size:44px">${ui.imp} %</div><p>Garde l'application ouverte. Cela peut prendre quelques minutes.</p></div>` : `<p>Tes courses de l'app Exercice sont enregistrées dans Santé. L'application y reprend la distance, la durée, le dénivelé, le cœur et le parcours. Tu n'as rien à saisir.</p>
@@ -316,12 +330,12 @@ const A = {
   passer: () => { let a = 0; for (let i = 0; i <= run.i && i < run.st.length; i++) a += i < run.i ? run.st[i].s : 0; const x = run.st[run.i]; if (x) { const e = ecoule(); run.st = run.st.map((y, k) => k === run.i ? { ...y, s: Math.max(0.01, e - a) } : y); run.i = -2; maj(); } },
   finir: () => { const sec = ecoule(), pts = run.pts, T = pts.length > 1 ? E.track(pts) : null, s = run.s; ferme(); say('Séance terminée'); tmpTrace = { km: T ? T.km : 0, sec, dplus: T?.dplus || 0, fc: 0, splits: T?.splits || [], trace: T ? reduit(pts) : null, date: today() }; go('noter', { id: s ? s.id : '' }); if (!T) { const k = $('#f-lkm'); if (k) k.value = ''; } },
   prop: v => { const [id, i, r] = v.split('|'), l = S.logs.find(x => x.id === id), p = l.a.props[i]; p.rep = r; if (r === 'oui') S.sessions = E.apply(S.sessions, p.ch.filter(c => !done(S.sessions.find(s => s.id === c.id) || {}))); save(); draw(); toast(r === 'oui' ? 'Ton plan est modifié.' : 'Ton plan ne change pas.'); },
-  suppr: v => { if (ui.sup !== v) { ui.sup = v; draw(); return; } S.logs = S.logs.filter(l => l.id !== v); save(); go('suivi', { sup: 0 }); },
+  suppr: v => { if (ui.sup !== v) { ui.sup = v; draw(); return; } S.logs = S.logs.filter(l => l.id !== v); imgEcrit(v, null); save(); go('suivi', { sup: 0 }); },
   partager: async v => { const l = S.logs.find(x => x.id === v), t = `${E.num(l.km)} km en ${duree(l.min * 60)}${l.dplus ? ', ' + l.dplus + ' m D+' : ''}. Allure ${E.fmtPace(l.min * 60 / l.km)} /km.`; try { await navigator.clipboard.writeText(t); toast('Résumé copié. Colle-le dans ton groupe.'); } catch { go('copie', { ct: 'Résumé', cx: t }); } },
   copier: async () => { const t = $('#cop'); try { await navigator.clipboard.writeText(t.value); toast('Copié.'); } catch { t.select(); toast('Texte sélectionné : copie-le.'); } },
-  sauver: async () => { S.sauve = today(); const ok = await donne('coach-sauvegarde.json', JSON.stringify(S), 'application/json', 'Ta sauvegarde'); if (ok) { save(); if (ui.v !== 'copie') draw(); } },
+  sauver: async () => { S.sauve = today(); const ok = await donne('coach-sauvegarde.json', JSON.stringify({ ...S, images: IMG }), 'application/json', 'Ta sauvegarde'); if (ok) { save(); if (ui.v !== 'copie') draw(); } },
   agenda: () => donne('plan-course.ics', ics(), 'text/calendar', 'Ton plan au format calendrier'),
-  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; try { localStorage.removeItem(KEY); } catch {} dbEcrit(null); go('accueil', { eff: 0 }); },
+  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; for (const k in IMG) delete IMG[k]; try { localStorage.removeItem(KEY); } catch {} dbEcrit(null); go('accueil', { eff: 0 }); },
   reprise: () => { S.stop = false; S.p.avis = true; save(); draw(); },
   repas: v => { ui.repas = v; draw(); }, menu: v => { ui[v] = (ui[v] || 0) + 1; draw(); },
   geo: () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.lieu = { lat: +p.coords.latitude.toFixed(1), lon: +p.coords.longitude.toFixed(1), nom: 'Ta position' }; save(); chargeMeteo(true); }, () => { meteo = { err: 'Position refusée. Indique plutôt une ville.' }; draw(); }, { timeout: 15000 }) : 0,
@@ -336,22 +350,28 @@ A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
 function importe(txt) { const d = E.lireSante(txt); if (!d) return toast("Aucune mesure reconnue. Vérifie les titres du raccourci."); S.sante = { ...d, date: today() }; if (d.poids[0]) S.p.poids = d.poids[0]; autoForme(); save(); go('suivi'); toast('Mesures importées.'); }
 A.capture = () => $('#fcapture').click();
-async function lireCapture(file) {
+async function lireCapture(files) {
   const pl = $('#plein'); pl.hidden = false; pl.innerHTML = '<div class="etape">Lecture de ta capture</div><div class="num chr" id="cap-p">0 %</div><p>La première lecture télécharge le lecteur de texte, environ 5 Mo.</p>';
   try {
-    const r = await Capture.image(file, n => { const e = $('#cap-p'); if (e) e.textContent = n + ' %'; }); pl.hidden = true;
+    let r = { km: 0 }, plan = null;
+    for (const f of files.slice(0, 3)) { const x = await Capture.image(f, n => { const e = $('#cap-p'); if (e) e.textContent = n + ' %'; }); if (x.km && !r.km) r = x; else if (!x.km && !plan) plan = f; }
+    pl.hidden = true;
+    const img = r.km && plan ? await imgReduit(plan).catch(() => null) : null;
     if (!r.km) return toast("Je n'ai pas trouvé la distance et la durée. Essaie une capture du résumé de la course.");
     const d = r.date && r.date <= today() ? r.date : today(), deja = S.logs.find(l => l.date === d && Math.abs(l.km - r.km) <= Math.max(0.3, r.km * 0.06));
     if (deja) { // une seconde capture complète la première
       const plus = (!deja.dplus && r.dplus) || (!deja.fc && r.fc) || (!deja.src && r.min % 1 > 0 && Math.abs(deja.min - r.min) > 0.01 && Math.abs(deja.min - r.min) < 2);
       if (plus) { for (const x of deja.a?.props || []) if (x.rep === 'auto') remet(x); Object.assign(deja, { km: deja.src ? deja.km : r.km, min: deja.src ? deja.min : Math.round(r.min * 100) / 100, dplus: deja.dplus || r.dplus, fc: deja.fc || r.fc, fcmax: deja.fcmax || r.fcmax }); deja.a = E.adapt(S.p, S.sessions, S.logs.filter(x => x.date <= deja.date), deja); if (E.diff(deja.date, today()) <= 2) autoAdapte(deja); else deja.a.props = []; save(); }
-      go('analyse', { id: deja.id, sup: 0 }); return toast(plus ? 'Course complétée avec ta capture.' : 'Cette course est déjà enregistrée.');
+      if (img) await imgEcrit(deja.id, img);
+      go('analyse', { id: deja.id, sup: 0 }); return toast(plus || img ? 'Course complétée avec ta capture.' : 'Cette course est déjà enregistrée.');
     }
     const s = S.sessions.find(x => isRun(x) && x.date === d && !done(x));
-    tmpTrace = { km: r.km, sec: r.min * 60, dplus: r.dplus, fc: r.fc, fcmax: r.fcmax, date: d, capture: true, double: r.double, doute: r.doute }; go('noter', { id: s ? s.id : '' });
+    tmpTrace = { km: r.km, sec: r.min * 60, dplus: r.dplus, fc: r.fc, fcmax: r.fcmax, date: d, capture: true, double: r.double, doute: r.doute, img }; go('noter', { id: s ? s.id : '' });
   } catch { pl.hidden = true; toast(navigator.onLine ? "Lecture impossible. Essaie une autre capture." : 'Connecte-toi à internet pour la première lecture.'); }
 }
-$('#fcapture').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) lireCapture(f); });
+$('#fcapture').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) lireCapture(f); });
+A.carte = v => { ui.carteDe = v; $('#fcarte').click(); };
+$('#fcarte').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f || !ui.carteDe) return; try { const ok = await imgEcrit(ui.carteDe, await imgReduit(f)); draw(); toast(ok ? 'Parcours ajouté.' : "La carte n'a pas pu être enregistrée."); } catch { toast('Image illisible.'); } });
 A.fexport = () => $('#fexport').click();
 A.ressenti = v => { const [id, n] = v.split('|'), l = S.logs.find(x => x.id === id); for (const x of l.a.props) if (x.rep === 'auto') remet(x); l.rpe = +n; l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); save(); draw(); };
 A.modifier = v => { const l = S.logs.find(x => x.id === v); tmpTrace = { ...l, sec: l.min * 60, lid: l.id }; go('noter', { id: l.sid || '' }); };
@@ -389,7 +409,7 @@ function restaure(txt) {
   try {
     const x = JSON.parse(txt, (k, v) => typeof v === 'string' ? v.replace(/[<>"&]/g, '') : v);
     if (x.v !== 1 || !x.p || !x.race || !Array.isArray(x.logs) || !Array.isArray(x.sessions)) throw 0;
-    S = { ...vide(), ...x }; save(); toast('Sauvegarde restaurée.'); go('home'); chargeMeteo(true);
+    const im = x.images || {}; delete x.images; S = { ...vide(), ...x }; for (const l of S.logs) if (imgOK(im[l.id])) imgEcrit(l.id, im[l.id]); save(); toast('Sauvegarde restaurée.'); go('home'); chargeMeteo(true);
   } catch { toast("Ce n'est pas une sauvegarde valide."); }
 }
 const Fm = {
@@ -411,7 +431,7 @@ const Fm = {
     const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
     const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; }
-    S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); tmpTrace = null;
+    S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); if (tmpTrace?.img) imgEcrit(l.id, tmpTrace.img); tmpTrace = null;
     if (l.a.stop) { S.stop = true; save(); return go('home'); } save(); go('analyse', { id: l.id, sup: 0 });
   },
   move: f => { const id = f.get('id'), d = f.get('nd'), e = E.move(S.p, S.sessions, id, d); if (e) return toast(e); const s = S.sessions.find(x => x.id === id), nid = d + '-' + s.type; if (d !== s.date && S.sessions.some(x => x.id === nid)) return toast('Une séance du même type existe déjà ce jour-là.'); S.sessions = S.sessions.map(x => x.id === id ? { ...x, date: d, id: nid, modif: true } : x).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); save(); toast('Séance déplacée.'); go('seance', { id: nid }); },
@@ -427,6 +447,7 @@ $('#fsauve').addEventListener('change', async e => { const f = e.target.files[0]
   const x = [a, b].filter(valide).sort((m, n) => (n.t || 0) - (m.t || 0))[0];
   if (x) { S = { ...vide(), ...x }; save(); }
   ui.jour = today(); draw(); chargeMeteo();
+  imgLit().then(() => { if (['suivi', 'analyse'].includes(ui.v)) draw(); });
   try { if (S.p) navigator.storage?.persist?.(); } catch {}
 })();
 addEventListener('pagehide', () => { if (S.p && (lsLit()?.t || 0) <= S.t) save(); });
