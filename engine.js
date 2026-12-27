@@ -190,7 +190,36 @@ const Engine = (() => {
   // ---------- Analyse et adaptation ----------
   const RUN = ['easy', 'long', 'q', 'rappel', 'shake', 'race'];
   function load(logs, end, n) { const a = addD(end, -n + 1); return logs.filter(l => l.date >= a && l.date <= end).reduce((t, l) => t + l.km + (l.dplus || 0) / 100, 0); }
+  // Effort estimé d'après le cœur quand le ressenti manque. Ignoré si le cœur est traité : la mesure tromperait.
+  function effort(p, l, logs) {
+    if (l.rpe) return l.rpe;
+    if (!l.fc || p.sante.coeur) return 0;
+    const max = Math.max(208 - 0.7 * p.age, ...logs.map(x => x.fcmax && x.fcmax < 215 ? x.fcmax : 0)), r = l.fc / max;
+    return r < 0.75 ? 3 : r < 0.82 ? 5 : r < 0.88 ? 7 : 8;
+  }
+  // Conseils tirés de l'historique, du plus important au moins important.
+  function conseils(p, sessions, logs, today) {
+    const o = [], run = [...logs].sort((a, b) => a.date < b.date ? 1 : -1), race = sessions.find(x => x.type === 'race'), j = race ? diff(today, race.date) : -1;
+    if (j >= 0 && j <= 14) o.push(['Garde ta fraîcheur', "À " + j + (j > 1 ? ' jours' : ' jour') + " de la course, le repos t'apporte plus que des kilomètres en plus."]);
+    if (!run.length) return o;
+    const pts = run.filter(l => l.fc && l.km >= 3 && l.min > 0).map(l => ({ d: diff(l.date, today), v: (l.km + (l.dplus || 0) / 100) / l.min * 1000 / l.fc })), A = pts.filter(x => x.d <= 21), B = pts.filter(x => x.d > 21 && x.d <= 84);
+    if (A.length >= 3 && B.length >= 3 && !p.sante.coeur) {
+      const m = L => L.reduce((t, x) => t + x.v, 0) / L.length, g = Math.round((m(A) / m(B) - 1) * 100);
+      if (g >= 3) o.push(['Tu progresses', 'À fréquence cardiaque égale, tu cours environ ' + g + ' % plus vite que les semaines précédentes.']);
+      else if (g <= -5) o.push(['Signe de fatigue possible', 'À fréquence cardiaque égale, tu cours plus lentement que d\'habitude. Chaleur, terrain et sommeil comptent aussi : reste facile quelques jours.']);
+      else o.push(['Forme stable', 'Ton allure à fréquence cardiaque égale ne bouge pas beaucoup. La régularité paiera.']);
+    }
+    const ez = run.filter(l => sessions.some(s => s.id === l.sid && s.type === 'easy')).slice(0, 5);
+    if (ez.length >= 3 && ez.filter(l => effort(p, l, logs) >= 7).length >= 2) o.push(['Ralentis tes footings', 'Plusieurs sorties faciles étaient trop intenses. Tu dois pouvoir parler sans effort.']);
+    const w = load(logs, today, 7), first = run[run.length - 1].date, av = diff(first, today) >= 28 ? load(logs, today, 28) / 4 : 0;
+    if (av > 8 && w > av * 1.45) o.push(['Charge en forte hausse', 'Tes 7 derniers jours dépassent nettement ta moyenne du mois. Prends un jour de repos de plus.']);
+    const rate = sessions.filter(s => s.type !== 'force' && s.date < today && diff(s.date, today) <= 10 && !logs.some(l => l.sid === s.id));
+    if (rate.length >= 3) o.push(['Reprends en douceur', rate.length + ' séances manquées en 10 jours. Ne les rattrape pas : reprends par un footing facile.']);
+    if (race && j > 14) { const lg = Math.max(...run.filter(l => diff(l.date, today) <= 42).map(l => l.km), 0), nx = sessions.find(s => s.type === 'long' && s.date >= today); if (lg && lg < race.km * 0.6 && nx) o.push(['Priorité à la sortie longue', 'Ta plus longue sortie récente fait ' + num(lg) + ' km. La prochaine, prévue à ' + num(nx.km) + ' km, est la séance à ne pas manquer.']); }
+    return o.slice(0, 4).map(([t, d]) => ({ t, d }));
+  }
   function adapt(p, sessions, logs, log) {
+    const estime = !log.rpe; log = { ...log, rpe: effort(p, log, logs) };
     const s = sessions.find(x => x.id === log.sid), props = [], notes = [];
     if (log.alerte) return { stop: true, titre: 'Arrête-toi et demande un avis médical', notes: [], props: [] };
     const pace = log.km > 0 ? log.min * 60 / (log.km + (log.dplus || 0) / 100) : 0;
@@ -220,7 +249,7 @@ const Engine = (() => {
     }
     const e = next.find(x => x.type === 'easy' && x.km > 3), court = log.sommeil && log.sommeil < 6;
     if (e && (log.rpe >= 9 || (log.rpe >= 8 && court) || (s && (s.type === 'easy') && log.rpe >= 7)))
-      props.push({ titre: 'Alléger ton prochain footing', pourquoi: 'Effort ' + log.rpe + ' sur 10' + (court ? ' et nuit courte' : '') + ' : ton corps a besoin de récupérer.', avant: e.km, apres: cutKm(e, 0.75).km, date: e.date, ch: [cutKm(e, 0.75)] });
+      props.push({ titre: 'Alléger ton prochain footing', pourquoi: (estime ? "D'après ton cœur, effort d'environ " : 'Effort ') + log.rpe + ' sur 10' + (court ? ' et nuit courte' : '') + ' : ton corps a besoin de récupérer.', avant: e.km, apres: cutKm(e, 0.75).km, date: e.date, ch: [cutKm(e, 0.75)] });
     const first = logs.reduce((m, l) => l.date < m ? l.date : m, log.date), old = diff(first, log.date) >= 21;
     const w7 = load(logs, log.date, 7), av = old ? load(logs, log.date, 28) / 4 : (p.km || 0);
     if (av > 8 && w7 > av * 1.45) {
@@ -356,6 +385,6 @@ const Engine = (() => {
   const fmtPace = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const fmtTime = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + String(m).padStart(2, '0') : m + ' min'; };
   const num = x => String(Math.round(x * 10) / 10).replace('.', ',');
-  return { addD, dow, diff, plan, paces, predict, gate, layout, adapt, apply, move, reporter, lireSante, forme, alleger, track, advise, bestHour, fmtPace, fmtTime, num, imc, load, RUN, hav };
+  return { addD, dow, diff, plan, paces, predict, gate, layout, adapt, conseils, effort, apply, move, reporter, lireSante, forme, alleger, track, advise, bestHour, fmtPace, fmtTime, num, imc, load, RUN, hav };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
