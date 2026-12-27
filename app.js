@@ -92,7 +92,8 @@ function carteMeteo(date) {
   let c = '';
   if (man) { const a = E.advise(man); c = `<h2>${a.titre}</h2><p>${a.txt}</p><button class="lien" data-a="meteoRaz">Changer</button>`; }
   else if (meteo && meteo.d) { const b = E.bestHour(meteo.d.hourly, date, j === 0 ? new Date().getHours() : 0); c = b ? `<div class="row" style="align-items:flex-start;justify-content:flex-start;gap:16px"><div class="num" style="font-size:38px;white-space:nowrap">${Math.round(b.t)} °C</div><div><h2>${b.a.n >= 3 ? b.a.titre : 'Meilleur créneau : ' + b.h + ' h'}</h2><p class="mut">${b.a.n && b.a.n < 3 ? b.a.titre + '. ' : ''}${b.a.txt} Ressenti ${Math.round(b.at)} °C, vent ${Math.round(b.vent)} km/h.</p></div></div>` : '<p class="mut">Il est tard : regarde plutôt la météo de demain.</p>'; if (b) c += extraMeteo(date, b.h); c += `<p class="mut" style="font-size:13px">${h(S.lieu?.nom || 'Ta position')}. Données <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>${meteo.air ? ' et CAMS (air)' : ''}. <button class="lien" style="font-size:13px;min-height:32px" data-a="lieuX">Changer de lieu</button></p>`; }
-  else c = `<h2>Météo</h2>${meteo?.err ? `<p class="mut">${h(meteo.err)}</p>` : ''}${trial ? '' : `<button class="btn alt" data-a="geo">Utiliser ma position approximative</button><form data-f="ville" class="row" style="flex-direction:row"><input name="ville" id="f-ville" placeholder="Ou une ville" aria-label="Ville" required><button class="btn alt">OK</button></form>`}<p class="mut">Ou indique ce que tu vois dehors :</p><div class="pick">${[['ok', 'Rien de spécial'], ['chaud', 'Chaleur'], ['gel', 'Verglas'], ['vent', 'Vent fort'], ['orage', 'Orage'], ['pluie', 'Pluie']].map(([k, l]) => `<button class="btn alt" style="flex:1 1 auto" data-a="meteoMan" data-v="${k}|${date}">${l}</button>`).join('')}</div>`;
+  else if (S.lieu && !meteo?.err && !trial) c = `<h2>Météo</h2><p class="mut">Chargement pour ${h(S.lieu.nom)}…</p>`;
+  else c = `<h2>Météo</h2>${meteo?.err ? `<p class="mut">${h(meteo.err)}</p>${S.lieu ? '<button class="btn alt" data-a="meteoRe">Réessayer</button>' : ''}` : ''}${trial ? '' : `<button class="btn alt" data-a="geo">Utiliser ma position approximative</button><form data-f="ville" class="row" style="flex-direction:row"><input name="ville" id="f-ville" placeholder="Ou une ville" aria-label="Ville" required><button class="btn alt">OK</button></form>`}<p class="mut">Ou indique ce que tu vois dehors :</p><div class="pick">${[['ok', 'Rien de spécial'], ['chaud', 'Chaleur'], ['gel', 'Verglas'], ['vent', 'Vent fort'], ['orage', 'Orage'], ['pluie', 'Pluie']].map(([k, l]) => `<button class="btn alt" style="flex:1 1 auto" data-a="meteoMan" data-v="${k}|${date}">${l}</button>`).join('')}</div>`;
   return `<div class="card">${c}</div>`;
 }
 const reduit = pts => { const k = Math.max(1, Math.ceil(pts.length / 300)); return pts.filter((_, i) => i % k === 0 || i === pts.length - 1).map(p => [+p.lat.toFixed(5), +p.lon.toFixed(5)]); };
@@ -309,13 +310,13 @@ function draw() {
 }
 
 // ---------- Météo en ligne ----------
-async function chargeMeteo(force) {
+async function chargeMeteo(force, essai = 0) {
   if (trial || !S.lieu || (!force && meteo?.d && Date.now() - meteo.at < 18e5)) return;
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=sunrise,sunset&past_days=1&forecast_days=7&timezone=auto`);
     if (!r.ok) throw 0; meteo = { d: await r.json(), at: Date.now() };
     fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=european_aqi,grass_pollen,birch_pollen&forecast_days=5&timezone=auto`).then(x => x.ok ? x.json() : null).then(x => { if (x?.hourly && meteo.d) { meteo.air = x.hourly; if (['home', 'seance'].includes(ui.v)) draw(); } }).catch(() => {});
-  } catch { meteo = { err: 'Météo indisponible pour le moment. Ta séance reste valable.' }; }
+  } catch { if (essai < 2) { setTimeout(() => chargeMeteo(true, essai + 1), 2500 * (essai + 1)); return; } meteo = { err: 'Météo indisponible pour le moment. Ta séance reste valable.' }; }
   if (['home', 'seance'].includes(ui.v)) draw();
 }
 
@@ -412,6 +413,7 @@ const A = {
   repas: v => { ui.repas = v; draw(); }, menu: v => { ui[v] = (ui[v] || 0) + 1; draw(); },
   geo: () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.lieu = { lat: +p.coords.latitude.toFixed(1), lon: +p.coords.longitude.toFixed(1), nom: 'Ta position' }; save(); chargeMeteo(true); }, () => { meteo = { err: 'Position refusée. Indique plutôt une ville.' }; draw(); }, { timeout: 15000 }) : 0,
   meteoMan: v => { const [k, d] = v.split('|'), b = { d, t: 12, at: 12, vent: 5, pluie: 0, code: 0, gel: false }; S.meteoMan = { ...b, ...({ chaud: { at: 28 }, gel: { gel: true, at: 0 }, vent: { vent: 65 }, orage: { code: 95 }, pluie: { pluie: 3 } }[k] || {}) }; save(); draw(); },
+  meteoRe: () => { meteo = null; draw(); chargeMeteo(true); },
   lieuX: () => { S.lieu = null; meteo = null; save(); draw(); },
   meteoRaz: () => { S.meteoMan = null; save(); draw(); }
 };
