@@ -4,7 +4,6 @@ const h = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fd = (s, o) => new Intl.DateTimeFormat('fr-FR', o || { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(s + 'T12:00:00'));
 const cap = s => s[0].toUpperCase() + s.slice(1), J = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-const trial = !!window.claude || /claude/.test(location.hostname); // version d'essai hébergée dans Claude : ni GPS, ni météo en ligne
 const vide = () => ({ v: 1, p: null, race: null, sessions: [], weeks: [], warn: [], logs: [], renfo: [], lieu: null, meteoMan: null, voix: true, stop: false, sauve: null, sante: null, auto: true, shoes: [], but: 0, check: {}, fond: false });
 let majPrete = false;
 let S = vide(), ui = { v: 'home', sem: 0 }, meteo = null, run = null, tmpTrace = null, storeOK = true;
@@ -47,7 +46,7 @@ V.accueil = () => `<div class="hero" style="padding:28px 20px"><h1 style="font-s
 <div class="prof" aria-hidden="true">${[8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5].map((f, i) => `<i class="${i && i < 13 && i % 2 ? 'z3' : ''}" style="flex:${f}"></i>`).join('')}</div>
 <button class="btn" data-a="debut">Créer mon plan</button></div>
 <div class="card"><h2>Avant de commencer</h2><ul><li>Tes données restent sur ce téléphone.</li><li>L'application donne des repères d'entraînement. Elle ne remplace pas un médecin.</li><li>Tu gardes toujours le dernier mot sur ton plan.</li></ul></div>
-${!trial && surIphone && !enIcone() ? `<div class="warn">Tu es dans le navigateur, pas dans l'application installée. Les deux ne partagent pas leurs données. Si tu as déjà créé ton plan, ouvre l'icône Coach de ton écran d'accueil.</div>` : ''}<button class="lien" data-a="restaurer">J'ai déjà une sauvegarde</button>`;
+${surIphone && !enIcone() ? `<div class="warn">Tu es dans le navigateur, pas dans l'application installée. Les deux ne partagent pas leurs données. Si tu as déjà créé ton plan, ouvre l'icône Coach de ton écran d'accueil.</div>` : ''}<button class="lien" data-a="restaurer">J'ai déjà une sauvegarde</button>`;
 
 const BK = KEY + '-brouillon', oubliBrouillon = () => { try { localStorage.removeItem(BK); } catch {} };
 function brouillon() { // remet ce qui était déjà saisi si l'application a été fermée
@@ -84,6 +83,7 @@ ${pick('sante', 'checkbox', [['coeur', 'Cœur ou tension'], ['diabete', 'Diabèt
 ${S.p ? `<div class="card"><h2>Réglages et sauvegarde</h2><label class="check"><input type="checkbox" data-c="voix" ${S.voix ? 'checked' : ''}><span>Consignes vocales pendant les séances</span></label>
 <label class="check"><input type="checkbox" data-c="auto" ${S.auto ? 'checked' : ''}><span>Adapter mon plan automatiquement, sans me demander</span></label>
 <p class="mut">${S.t ? 'Enregistré sur ce téléphone le ' + new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(S.t)) + '. ' : ''}${S.sauve ? 'Dernière sauvegarde : ' + fd(S.sauve) + '.' : 'Aucune sauvegarde pour le moment.'} Si tu perds ton téléphone sans sauvegarde, ton historique est perdu.</p>
+<p class="mut" id="hl">${TXTHL()}</p>
 <div class="g2"><button class="btn alt" data-a="sauver">Sauvegarder</button><button class="btn alt" data-a="restaurer">Restaurer</button></div>
 <button class="btn alt" data-a="agenda">Ajouter le plan à mon calendrier, avec rappels</button>
 <button class="lien" data-a="effacer" style="color:light-dark(#B3261E,#FFB4AB)">${ui.eff ? 'Appuie encore pour tout effacer' : 'Effacer toutes mes données'}</button></div>` : ''}`;
@@ -101,9 +101,9 @@ function carteMeteo(date) {
   if (j < 0 || j > 6) return '';
   let c = '';
   if (man) { const a = E.advise(man); c = `<h2>${a.titre}</h2><p>${a.txt}</p><button class="lien" data-a="meteoRaz">Changer</button>`; }
-  else if (meteo && meteo.d) { const dj = meteo.d.daily, ij = dj?.time?.indexOf(date) ?? -1, hj = x => +x.slice(11, 13) + +x.slice(14, 16) / 60, b = E.bestHour(meteo.d.hourly, date, j === 0 ? new Date().getHours() : 0, ij >= 0 ? [hj(dj.sunrise[ij]), hj(dj.sunset[ij])] : null); c = b ? `<div class="row" style="align-items:flex-start;justify-content:flex-start;gap:16px"><div class="num" style="font-size:38px;white-space:nowrap">${Math.round(b.t)} °C</div><div><h2>${b.a.n >= 3 ? b.a.titre : 'Meilleur créneau : ' + b.h + ' h'}</h2><p class="mut">${b.a.n && b.a.n < 3 ? b.a.titre + '. ' : ''}${b.a.txt} Ressenti ${Math.round(b.at)} °C, vent ${Math.round(b.vent)} km/h.</p></div></div>` : '<p class="mut">Il est tard : regarde plutôt la météo de demain.</p>'; if (b) c += extraMeteo(date, b.h); c += `<p class="mut" style="font-size:13px">${h(S.lieu?.nom || 'Ta position')}. Données <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>${meteo.air ? ' et CAMS (air)' : ''}. <button class="lien" style="font-size:13px;min-height:32px" data-a="lieuX">Changer de lieu</button></p>`; }
-  else if (S.lieu && !meteo?.err && !trial) c = `<h2>Météo</h2><p class="mut">Chargement pour ${h(S.lieu.nom)}…</p>`;
-  else c = `<h2>Météo</h2>${meteo?.err ? `<p class="mut">${h(meteo.err)}</p>${S.lieu ? '<button class="btn alt" data-a="meteoRe">Réessayer</button>' : ''}` : ''}${trial ? '' : `<button class="btn alt" data-a="geo">Utiliser ma position approximative</button><form data-f="ville" class="row" style="flex-direction:row"><input name="ville" id="f-ville" placeholder="Ou une ville" aria-label="Ville" required><button class="btn alt">OK</button></form>`}<p class="mut">Ou indique ce que tu vois dehors :</p><div class="pick">${[['ok', 'Rien de spécial'], ['chaud', 'Chaleur'], ['gel', 'Verglas'], ['vent', 'Vent fort'], ['orage', 'Orage'], ['pluie', 'Pluie']].map(([k, l]) => `<button class="btn alt" style="flex:1 1 auto" data-a="meteoMan" data-v="${k}|${date}">${l}</button>`).join('')}</div>`;
+  else if (meteo && meteo.d) { const dj = meteo.d.daily, ij = dj?.time?.indexOf(date) ?? -1, hj = x => +x.slice(11, 13) + +x.slice(14, 16) / 60, b = E.bestHour(meteo.d.hourly, date, j === 0 ? new Date().getHours() : 0, ij >= 0 ? [hj(dj.sunrise[ij]), hj(dj.sunset[ij])] : null); c = b ? `<div class="row" style="align-items:flex-start;justify-content:flex-start;gap:16px"><div class="num" style="font-size:38px;white-space:nowrap">${Math.round(b.t)} °C</div><div><h2>${b.a.n >= 3 ? b.a.titre : 'Meilleur créneau : ' + b.h + ' h'}</h2><p class="mut">${b.a.n && b.a.n < 3 ? b.a.titre + '. ' : ''}${b.a.txt} Ressenti ${Math.round(b.at)} °C, vent ${Math.round(b.vent)} km/h.</p></div></div>` : '<p class="mut">Il est tard : regarde plutôt la météo de demain.</p>'; if (b) c += extraMeteo(date, b.h); c += `<p class="mut" style="font-size:13px">${h(S.lieu?.nom || 'Ta position')}. ${meteo.vieux ? 'Prévision du ' + new Intl.DateTimeFormat('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(meteo.at)) + ', sans réseau. ' : ''}Données <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>${meteo.air ? ' et CAMS (air)' : ''}. <button class="lien" style="font-size:13px;min-height:32px" data-a="lieuX">Changer de lieu</button></p>`; }
+  else if (S.lieu && !meteo?.err) c = `<h2>Météo</h2><p class="mut">Chargement pour ${h(S.lieu.nom)}…</p>`;
+  else c = `<h2>Météo</h2>${meteo?.err ? `<p class="mut">${h(meteo.err)}</p>${S.lieu ? '<button class="btn alt" data-a="meteoRe">Réessayer</button>' : ''}` : ''}<button class="btn alt" data-a="geo">Utiliser ma position approximative</button><form data-f="ville" class="row" style="flex-direction:row"><input name="ville" id="f-ville" placeholder="Ou une ville" aria-label="Ville" required><button class="btn alt">OK</button></form><p class="mut">Ou indique ce que tu vois dehors :</p><div class="pick">${[['ok', 'Rien de spécial'], ['chaud', 'Chaleur'], ['gel', 'Verglas'], ['vent', 'Vent fort'], ['orage', 'Orage'], ['pluie', 'Pluie']].map(([k, l]) => `<button class="btn alt" style="flex:1 1 auto" data-a="meteoMan" data-v="${k}|${date}">${l}</button>`).join('')}</div>`;
   return `<div class="card">${c}</div>`;
 }
 const reduit = pts => { const k = Math.max(1, Math.ceil(pts.length / 300)); return pts.filter((_, i) => i % k === 0 || i === pts.length - 1).map(p => [+p.lat.toFixed(5), +p.lon.toFixed(5)]); };
@@ -126,7 +126,7 @@ async function imagePartage(l) {
 }
 const mini = l => { if (l.trace?.length > 1) { const m = carte(l.trace).match(/points="([^"]+)"/)[1]; return `<svg viewBox="0 0 320 220" width="58" height="44" style="flex:none;background:var(--bg);border-radius:10px" aria-hidden="true"><polyline points="${m}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/></svg>`; } return IMG[l.id] ? `<img src="${IMG[l.id]}" alt="" width="58" height="44" style="flex:none;object-fit:cover;border-radius:10px">` : ''; };
 function parcours(l) {
-  if (l.trace?.length > 1) return `<div class="card"><h2>Ton parcours</h2>${S.fond ? carteFond(l.trace) : carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. ${S.fond ? 'Fond de carte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>.' : 'Le tracé reste sur ton téléphone.'}</p>${trial ? '' : `<button class="lien" data-a="fond">${S.fond ? 'Masquer le fond de carte' : 'Afficher les rues'}</button>${S.fond ? '' : '<p class="mut">La zone de ton parcours sera alors demandée au serveur d\'OpenStreetMap.</p>'}`}</div>`;
+  if (l.trace?.length > 1) return `<div class="card"><h2>Ton parcours</h2>${S.fond && navigator.onLine ? carteFond(l.trace) : carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. ${S.fond ? 'Fond de carte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>.' : 'Le tracé reste sur ton téléphone.'}</p><button class="lien" data-a="fond">${S.fond ? 'Masquer le fond de carte' : 'Afficher les rues'}</button>${S.fond ? '' : '<p class="mut">La zone de ton parcours sera alors demandée au serveur d\'OpenStreetMap.</p>'}</div>`;
   if (IMG[l.id]) return `<div class="card"><h2>Ton parcours</h2><img src="${IMG[l.id]}" alt="Carte du parcours" style="width:100%;border-radius:14px;display:block"><button class="lien" data-a="carte" data-v="${l.id}">Changer la carte</button></div>`;
   return `<div class="card"><h2>Ton parcours</h2><p class="mut">Dans Forme, ouvre la course, touche l'icône de carte en haut et fais une capture.</p><button class="btn alt" data-a="carte" data-v="${l.id}">Ajouter la carte</button></div>`;
 }
@@ -327,13 +327,16 @@ function draw() {
 }
 
 // ---------- Météo en ligne ----------
+const MK = KEY + '-meteo', gardeMeteo = () => { try { localStorage.setItem(MK, JSON.stringify({ l: S.lieu, d: meteo.d, air: meteo.air, at: meteo.at })); } catch {} };
+const vieilleMeteo = () => { try { const x = JSON.parse(localStorage.getItem(MK)); return x?.d?.hourly && S.lieu && x.l.lat === S.lieu.lat && x.l.lon === S.lieu.lon && Date.now() - x.at < 5 * 864e5 ? { d: x.d, air: x.air, at: x.at, vieux: true } : null; } catch { return null; } };
 async function chargeMeteo(force, essai = 0) {
-  if (trial || !S.lieu || (!force && meteo?.d && Date.now() - meteo.at < 18e5)) return;
+  if (!S.lieu || (!force && meteo?.d && Date.now() - meteo.at < 18e5)) return;
+  if (!meteo?.d) { const x = vieilleMeteo(); if (x) { meteo = x; if (['home', 'seance'].includes(ui.v)) draw(); if (!force && Date.now() - x.at < 18e5) return; } }
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=sunrise,sunset&past_days=1&forecast_days=7&timezone=auto`);
-    if (!r.ok) throw 0; meteo = { d: await r.json(), at: Date.now() };
-    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=european_aqi,grass_pollen,birch_pollen&forecast_days=5&timezone=auto`).then(x => x.ok ? x.json() : null).then(x => { if (x?.hourly && meteo.d) { meteo.air = x.hourly; if (['home', 'seance'].includes(ui.v)) draw(); } }).catch(() => {});
-  } catch { if (essai < 2) { setTimeout(() => chargeMeteo(true, essai + 1), 2500 * (essai + 1)); return; } meteo = { err: 'Météo indisponible pour le moment. Ta séance reste valable.' }; }
+    if (!r.ok) throw 0; meteo = { d: await r.json(), at: Date.now() }; gardeMeteo();
+    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=european_aqi,grass_pollen,birch_pollen&forecast_days=5&timezone=auto`).then(x => x.ok ? x.json() : null).then(x => { if (x?.hourly && meteo.d) { meteo.air = x.hourly; gardeMeteo(); if (['home', 'seance'].includes(ui.v)) draw(); } }).catch(() => {});
+  } catch { if (essai < 2) { setTimeout(() => chargeMeteo(true, essai + 1), 2500 * (essai + 1)); return; } if (!meteo?.d) meteo = vieilleMeteo() || { err: 'Météo indisponible pour le moment. Ta séance reste valable.' }; }
   if (['home', 'seance'].includes(ui.v)) draw();
 }
 
@@ -348,8 +351,7 @@ function demarre(s, x) {
   run = { s, st: x ? x.st : s ? steps(s) : [], t0: Date.now(), acc: x ? x.acc : 0, i: -1, pts: x ? x.pts : [], brk: !!x, gps: 'Recherche du GPS…', fin: false, suite: x?.suite || null };
   veille(); bip(); $('#plein').hidden = false; document.body.style.overflow = 'hidden';
   $('#plein').innerHTML = `<div class="etape" id="r-n">Course libre</div><div class="num chr" id="r-t">0:00</div><p id="r-c" style="font-size:19px"></p><div class="g3"><div><div class="num" id="r-km">0,00</div><span class="mut">km</span></div><div><div class="num" id="r-al">–</div><span class="mut">par km</span></div><div><div class="num" id="r-tot">0:00</div><span class="mut">total</span></div></div><p class="mut" id="r-g"></p><p class="mut" id="r-s"></p><div id="r-fin" role="alert" hidden></div><div style="flex:1"></div><div class="g2"><button class="btn or" data-a="pause" id="r-p" ${s && !run.suite ? '' : 'style="grid-column:1/-1"'}>Pause</button><button class="btn" style="background:#26303D" data-a="passer" id="r-e" ${s && !run.suite ? '' : 'hidden'}>Étape suivante</button></div><button class="btn red" data-a="finir" id="r-x">Terminer</button><p class="mut" id="r-a">Garde cet écran allumé : l'iPhone coupe le GPS d'une application web quand il se verrouille. Avec une montre, laisse le téléphone et note ta séance ensuite.</p>`;
-  if (trial) run.gps = "Le GPS ne marche pas dans cette version d'essai. Le minuteur et la voix fonctionnent.";
-  else if (navigator.geolocation) watch = navigator.geolocation.watchPosition(p => {
+  if (navigator.geolocation) watch = navigator.geolocation.watchPosition(p => {
     const c = p.coords; run.gps = 'GPS : précision ' + Math.round(c.accuracy) + ' m'; if (!run.t0 || c.accuracy > 35) return;
     const b = { lat: c.latitude, lon: c.longitude, ele: c.altitudeAccuracy && c.altitudeAccuracy < 15 ? c.altitude : NaN, t: Date.now(), brk: run.brk }, a = run.pts[run.pts.length - 1];
     if (a && !b.brk && E.hav(a, b) < Math.max(4, c.accuracy / 4)) return; run.brk = false; run.pts.push(b);
@@ -412,7 +414,7 @@ function lireTrace(txt) {
 }
 async function donne(nom, txt, type, titre) {
   const f = new File([txt], nom, { type });
-  if (!trial) { try { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
+  { try { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
     try { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; document.body.append(a); a.click(); a.remove(); return true; } catch {} }
   go('copie', { ct: titre, cx: txt }); return true;
 }
@@ -442,7 +444,7 @@ const A = {
   copier: async () => { const t = $('#cop'); try { await navigator.clipboard.writeText(t.value); toast('Copié.'); } catch { t.select(); toast('Texte sélectionné : copie-le.'); } },
   sauver: async () => { S.sauve = today(); const ok = await donne('coach-sauvegarde.json', JSON.stringify({ ...S, images: IMG }), 'application/json', 'Ta sauvegarde'); if (ok) { save(); if (ui.v !== 'copie') draw(); } },
   agenda: () => donne('plan-course.ics', ics(), 'text/calendar', 'Ton plan au format calendrier'),
-  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; for (const k in IMG) delete IMG[k]; try { localStorage.removeItem(KEY); } catch {} dbEcrit(null); go('accueil', { eff: 0 }); },
+  effacer: () => { if (!ui.eff) { ui.eff = 1; draw(); return; } S = vide(); meteo = null; for (const k in IMG) delete IMG[k]; for (const k of [KEY, RK, BK, MK]) try { localStorage.removeItem(k); } catch {} dbEcrit(null); go('accueil', { eff: 0 }); },
   reprise: () => { S.stop = false; S.p.avis = true; save(); draw(); },
   repas: v => { ui.repas = v; draw(); }, menu: v => { ui[v] = (ui[v] || 0) + 1; draw(); },
   geo: () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.lieu = { lat: +p.coords.latitude.toFixed(1), lon: +p.coords.longitude.toFixed(1), nom: 'Ta position' }; save(); chargeMeteo(true); }, () => { meteo = { err: 'Position refusée. Indique plutôt une ville.' }; draw(); }, { timeout: 15000 }) : 0,
@@ -523,11 +525,12 @@ A.annule = v => { if (v === 'forme') { remet(S.sante.modif); S.sante.refus = tod
 const carteConseils = () => { const c = E.conseils(S.p, S.sessions, S.logs, today()); return c.length ? `<div class="card"><h2>Mes conseils</h2>${c.map(x => `<div><h3>${h(x.t)}</h3><p class="mut">${h(x.d)}</p></div>`).join('')}</div>` : ''; };
 const nf = x => { const n = parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 function restaure(txt) {
+  const avant = S;
   try {
-    const x = JSON.parse(txt, (k, v) => typeof v === 'string' ? v.replace(/[<>"&]/g, '') : v);
+    const x = JSON.parse(txt, (k, v) => k === '__proto__' ? undefined : typeof v === 'string' ? v.replace(/[<>"&`]/g, '') : v);
     if (x.v !== 1 || !x.p || !x.race || !Array.isArray(x.logs) || !Array.isArray(x.sessions)) throw 0;
-    const im = x.images || {}; delete x.images; S = { ...vide(), ...x }; for (const l of S.logs) if (imgOK(im[l.id])) imgEcrit(l.id, im[l.id]); save(); toast('Sauvegarde restaurée.'); go('home'); chargeMeteo(true);
-  } catch { toast("Ce n'est pas une sauvegarde valide."); }
+    const im = x.images || {}; delete x.images; S = { ...vide(), ...x }; for (const k of ['home', 'plan', 'suivi', 'progres', 'menus', 'profil']) V[k](); for (const l of S.logs) if (imgOK(im[l.id])) imgEcrit(l.id, im[l.id]); save(); toast('Sauvegarde restaurée.'); go('home'); chargeMeteo(true);
+  } catch { S = avant; toast("Ce n'est pas une sauvegarde valide."); }
 }
 const Fm = {
   obj: f => { ui.obj = nf(f.get('oh')) * 3600 + nf(f.get('om')) * 60; draw(); },
@@ -578,7 +581,21 @@ $('#fsauve').addEventListener('change', async e => { const f = e.target.files[0]
   try { if (S.p) navigator.storage?.persist?.(); } catch {}
 })();
 addEventListener('pagehide', () => { if (S.p && (lsLit()?.t || 0) <= S.t) save(); });
-if (!trial && 'serviceWorker' in navigator && location.protocol === 'https:') {
+// Télécharge une fois le lecteur de captures (5 Mo), pour qu'il marche sans réseau.
+let ocrPret = false;
+async function prepareHorsLigne() {
+  if (!window.caches || !window.WebAssembly) return;
+  const v = a => { try { return WebAssembly.validate(new Uint8Array(a)); } catch { return false; } }, T = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10];
+  const m = v([...T, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]) ? '-relaxedsimd' : v([...T, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]) ? '-simd' : '';
+  try {
+    const c = await caches.open('ocr-1');
+    for (const f of ['tesseract.min.js', 'worker.min.js', `tesseract-core${m}-lstm.wasm.js`, 'fra.traineddata.gz']) if (!await c.match('ocr/' + f)) await c.add('ocr/' + f);
+    ocrPret = !!navigator.serviceWorker?.controller; if (ocrPret && ui.v === 'profil') { const e = $('#hl'); if (e) e.textContent = TXTHL(); }
+  } catch {}
+}
+const TXTHL = () => ocrPret ? 'Prêt sans réseau : tout est sur ton téléphone, lecture des captures comprise.' : 'Préparation du mode sans réseau. Garde une connexion quelques instants.';
+setTimeout(prepareHorsLigne, 3000); addEventListener('online', () => { prepareHorsLigne(); if (S.p) chargeMeteo(true); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const deja = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(r => { const v = () => r.update().catch(() => {}); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && v()); setInterval(v, 36e5); }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!deja || majPrete) return; majPrete = true; if (!run && !gd && $('#plein').hidden && ['home', 'plan', 'suivi', 'progres', 'menus', 'accueil'].includes(ui.v)) location.reload(); else toast('Mise à jour prête : elle s\'appliquera au prochain écran.'); });
