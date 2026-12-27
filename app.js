@@ -145,7 +145,7 @@ V.renfo = s => `<button class="lien" data-a="nav" data-v="plan">‹ Plan</button
 V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
-${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${E.num(t.km)} km en ${E.fmtTime(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. Vérifie les chiffres, puis choisis ton effort.</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme ou Santé. L'image est lue sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
+${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${E.num(t.km)} km en ${E.fmtTime(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. ${t.doute ? '<b>La lecture est incertaine : contrôle bien chaque chiffre</b>, puis choisis ton effort.' : 'Vérifie les chiffres, puis choisis ton effort.'}</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme ou Santé. L'image est lue sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
 <form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}"><input type="hidden" name="lid" value="${t?.lid || ''}">
 <div class="g2">${F('ld', 'Date', t?.date || (s && s.date <= today() ? s.date : today()), `type="date" max="${today()}" required`)}${F('lkm', 'Distance (km)', t ? Math.round(t.km * 100) / 100 : '', 'type="number" inputmode="decimal" step="0.01" min="0.1" max="250" required')}</div>
 <div class="g3">${F('lh', 'Heures', t ? Math.floor(t.sec / 3600) : 0, 'type="number" inputmode="numeric" min="0" max="48"')}${F('lm', 'Minutes', t ? Math.floor(t.sec % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59" required')}${F('ldp', 'D+ (m)', t?.dplus || '', 'type="number" inputmode="numeric" min="0" max="9000"')}</div>
@@ -340,9 +340,13 @@ async function lireCapture(file) {
     const r = await Capture.image(file, n => { const e = $('#cap-p'); if (e) e.textContent = n + ' %'; }); pl.hidden = true;
     if (!r.km) return toast("Je n'ai pas trouvé la distance et la durée. Essaie une capture du résumé de la course.");
     const d = r.date && r.date <= today() ? r.date : today(), deja = S.logs.find(l => l.date === d && Math.abs(l.km - r.km) <= Math.max(0.3, r.km * 0.06));
-    if (deja) { go('analyse', { id: deja.id, sup: 0 }); return toast('Cette course est déjà enregistrée.'); }
+    if (deja) { // une seconde capture complète la première
+      const plus = (!deja.dplus && r.dplus) || (!deja.fc && r.fc);
+      if (plus) { for (const x of deja.a?.props || []) if (x.rep === 'auto') remet(x); Object.assign(deja, { km: deja.src ? deja.km : r.km, min: deja.src ? deja.min : Math.round(r.min * 100) / 100, dplus: deja.dplus || r.dplus, fc: deja.fc || r.fc, fcmax: deja.fcmax || r.fcmax }); deja.a = E.adapt(S.p, S.sessions, S.logs.filter(x => x.date <= deja.date), deja); if (E.diff(deja.date, today()) <= 2) autoAdapte(deja); else deja.a.props = []; save(); }
+      go('analyse', { id: deja.id, sup: 0 }); return toast(plus ? 'Course complétée avec ta capture.' : 'Cette course est déjà enregistrée.');
+    }
     const s = S.sessions.find(x => isRun(x) && x.date === d && !done(x));
-    tmpTrace = { km: r.km, sec: r.min * 60, dplus: r.dplus, fc: r.fc, fcmax: r.fcmax, date: d, capture: true, double: r.double }; go('noter', { id: s ? s.id : '' });
+    tmpTrace = { km: r.km, sec: r.min * 60, dplus: r.dplus, fc: r.fc, fcmax: r.fcmax, date: d, capture: true, double: r.double, doute: r.doute }; go('noter', { id: s ? s.id : '' });
   } catch { pl.hidden = true; toast(navigator.onLine ? "Lecture impossible. Essaie une autre capture." : 'Connecte-toi à internet pour la première lecture.'); }
 }
 $('#fcapture').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) lireCapture(f); });
