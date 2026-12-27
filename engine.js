@@ -377,13 +377,13 @@ const Engine = (() => {
     r.sort((a, b) => b[0] - a[0]);
     return r[0] ? { n: r[0][0], titre: r[0][1], txt: r[0][2] } : { n: 0, titre: 'Bonnes conditions', txt: 'Rien à modifier.' };
   }
-  function bestHour(h, date, fromHour) { // réponse horaire Open-Meteo
+  function bestHour(h, date, fromHour, jour) { // réponse horaire Open-Meteo
     const c = [];
     h.time.forEach((t, i) => {
       if (t.slice(0, 10) !== date) return; const hr = +t.slice(11, 13); if (hr < Math.max(7, fromHour || 0) || hr > 20) return;
       let wet = 0; for (let j = Math.max(0, i - 12); j <= i; j++) wet += h.precipitation[j] || 0;
       const w = { h: hr, t: h.temperature_2m[i], at: h.apparent_temperature[i], vent: h.wind_speed_10m[i], pluie: h.precipitation[i], code: h.weather_code[i], gel: h.temperature_2m[i] <= 0.5 && wet > 0.1 };
-      const a = advise(w); c.push({ ...w, a, score: a.n * 100 + Math.abs(w.at - 11) + (w.pluie || 0) * 8 + w.vent / 4 + (hr < 8 || hr > 18 ? 4 : 0) });
+      const a = advise(w); c.push({ ...w, a, score: a.n * 100 + Math.abs(w.at - 11) + (w.pluie || 0) * 8 + w.vent / 4 + (hr < 8 || hr > 18 ? 4 : 0) + (jour && (hr < jour[0] - 0.3 || hr + 1 > jour[1] + 0.3) ? 12 : 0) });
     });
     return c.sort((x, y) => x.score - y.score)[0] || null;
   }
