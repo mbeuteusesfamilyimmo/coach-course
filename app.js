@@ -5,7 +5,7 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const fd = (s, o) => new Intl.DateTimeFormat('fr-FR', o || { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(s + 'T12:00:00'));
 const cap = s => s[0].toUpperCase() + s.slice(1), J = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 const trial = !!window.claude || /claude/.test(location.hostname); // version d'essai hébergée dans Claude : ni GPS, ni météo en ligne
-const vide = () => ({ v: 1, p: null, race: null, sessions: [], weeks: [], warn: [], logs: [], renfo: [], lieu: null, meteoMan: null, voix: true, stop: false, sauve: null, sante: null, auto: true });
+const vide = () => ({ v: 1, p: null, race: null, sessions: [], weeks: [], warn: [], logs: [], renfo: [], lieu: null, meteoMan: null, voix: true, stop: false, sauve: null, sante: null, auto: true, shoes: [], but: 0, check: {}, fond: false });
 let S = vide(), ui = { v: 'home', sem: 0 }, meteo = null, run = null, tmpTrace = null, storeOK = true;
 // Deux copies sur le téléphone : localStorage (rapide) et IndexedDB (écrite sur le disque aussitôt). La plus récente gagne au démarrage.
 const base = new Promise(ok => { try { const r = indexedDB.open(KEY, 1); r.onupgradeneeded = () => r.result.createObjectStore('etat'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
@@ -28,12 +28,13 @@ const save = () => {
 const valide = x => x && x.v === 1 && x.p;
 const enIcone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, surIphone = /iPhone|iPad/.test(navigator.userAgent);
 let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3500); };
+const formeMode = () => S.race?.type === 'forme';
 const go = (v, o = {}) => { ui = { ...ui, ...o, v }; draw(); scrollTo(0, 0); };
 const isRun = s => s.type !== 'force', done = s => s.type === 'force' ? S.renfo.includes(s.id) : S.logs.find(l => l.sid === s.id);
 const kmT = s => s.type === 'force' ? s.min + ' min' : E.num(s.km) + ' km';
 const steps = s => { const out = []; for (const x of s.steps || []) out.push(x); return out; };
 const prof = s => { const t = steps(s).reduce((a, x) => a + x.s, 0); return t && steps(s).length > 1 ? `<div class="prof" role="img" aria-label="Profil de la séance : ${steps(s).filter(x => x.z === 3).length} efforts">${steps(s).map(x => `<i class="z${x.z}" style="flex:${x.s} 0 2px"></i>`).join('')}</div>` : ''; };
-const rebuild = () => { const r = E.plan(S.p, S.race, today()), past = S.sessions.filter(s => s.date < today() || (s.date === today() && done(s))); const ids = new Set(past.filter(isRun).map(s => s.date)); S.sessions = [...past.filter(s => s.type !== 'race'), ...r.sessions.filter(s => !(isRun(s) && ids.has(s.date)) && !past.some(x => x.id === s.id))]; S.weeks = r.weeks; S.warn = r.warn; ui.sem = 0; save(); };
+const rebuild = () => { const r = E.plan(S.p, S.race, today()); if (formeMode() && S.reprise) r.sessions = r.sessions.filter(s => s.date >= S.reprise && !(s.type === 'q' && s.date < E.addD(S.reprise, 7)) && !(s.type === 'long' && s.date < E.addD(S.reprise, 3))); const past = S.sessions.filter(s => s.date < today() || (s.date === today() && done(s))); const ids = new Set(past.filter(isRun).map(s => s.date)); S.sessions = [...past.filter(s => s.type !== 'race'), ...r.sessions.filter(s => !(isRun(s) && ids.has(s.date)) && !past.some(x => x.id === s.id))]; S.weeks = r.weeks; S.warn = r.warn; ui.sem = 0; save(); };
 const weeksOf = () => { const m = {}; for (const s of S.sessions) { const k = E.addD(s.date, -E.dow(s.date)); (m[k] ||= []).push(s); } return Object.keys(m).sort().map(k => ({ mon: k, s: m[k], phase: (S.weeks.find(w => w.mon === k) || {}).phase || 'Mise en route' })); };
 
 // ---------- Vues ----------
@@ -52,9 +53,10 @@ V.profil = () => {
   return `<h1>${S.p ? 'Ton profil' : 'Faisons connaissance'}</h1>
 <form data-f="profil">
 <div class="card"><h2>Ta course</h2>
-${pick('type', 'radio', [['route', 'Route'], ['trail', 'Trail']], v => v === r.type)}
+${pick('type', 'radio', [['route', 'Route'], ['trail', 'Trail'], ['forme', 'Sans course']], v => v === r.type)}
+<p class="mut">« Sans course » : un plan pour garder la forme. Laisse alors la date et la distance vides.</p>
 ${F('nom', 'Nom de la course (facultatif)', r.nom, 'maxlength="60" autocomplete="off"')}
-<div class="g2">${F('date', 'Date', r.date, `type="date" required min="${E.addD(today(), 1)}"`)}${F('rkm', 'Distance (km)', r.km, 'type="number" inputmode="decimal" step="0.1" min="3" max="100" required')}</div>
+<div class="g2">${F('date', 'Date', r.type === 'forme' ? '' : r.date, `type="date" min="${E.addD(today(), 1)}"`)}${F('rkm', 'Distance (km)', r.type === 'forme' ? '' : r.km, 'type="number" inputmode="decimal" step="0.1" min="3" max="100"')}</div>
 ${F('dplus', 'Dénivelé positif en mètres (trail)', r.dplus || '', 'type="number" inputmode="numeric" min="0" max="8000"')}</div>
 <div class="card"><h2>Toi</h2>
 <div class="g3">${F('age', 'Âge', p.age, 'type="number" inputmode="numeric" min="10" max="99" required')}${F('poids', 'Poids (kg)', p.poids, 'type="number" inputmode="decimal" step="0.1" min="30" max="250" required')}${F('taille', 'Taille (cm)', p.taille, 'type="number" inputmode="numeric" min="120" max="230" required')}</div>
@@ -73,16 +75,23 @@ ${S.p ? `<div class="card"><h2>Réglages et sauvegarde</h2><label class="check">
 <label class="check"><input type="checkbox" data-c="auto" ${S.auto ? 'checked' : ''}><span>Adapter mon plan automatiquement, sans me demander</span></label>
 <p class="mut">${S.t ? 'Enregistré sur ce téléphone le ' + new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(S.t)) + '. ' : ''}${S.sauve ? 'Dernière sauvegarde : ' + fd(S.sauve) + '.' : 'Aucune sauvegarde pour le moment.'} Si tu perds ton téléphone sans sauvegarde, ton historique est perdu.</p>
 <div class="g2"><button class="btn alt" data-a="sauver">Sauvegarder</button><button class="btn alt" data-a="restaurer">Restaurer</button></div>
-<button class="btn alt" data-a="agenda">Ajouter le plan à mon calendrier</button>
+<button class="btn alt" data-a="agenda">Ajouter le plan à mon calendrier, avec rappels</button>
 <button class="lien" data-a="effacer" style="color:light-dark(#B3261E,#FFB4AB)">${ui.eff ? 'Appuie encore pour tout effacer' : 'Effacer toutes mes données'}</button></div>` : ''}`;
 };
 
+function extraMeteo(date, hr) {
+  const o = [], D = meteo.d.daily, i = D?.time?.indexOf(date) ?? -1, H = x => +x.slice(11, 13) + +x.slice(14, 16) / 60;
+  if (i >= 0) { const l = H(D.sunrise[i]), c = H(D.sunset[i]); o.push((hr < l - 0.3 || hr + 1 > c + 0.3) ? 'Il fera sombre : frontale et vêtements clairs.' : `Jour de ${D.sunrise[i].slice(11, 16)} à ${D.sunset[i].slice(11, 16)}.`); }
+  const A = meteo.air, k = A ? A.time.indexOf(date + 'T' + String(hr).padStart(2, '0') + ':00') : -1;
+  if (k >= 0) { const a = Plus.air(A.european_aqi[k]); if (a) o.push(`Air ${a[1]}.` + (a[0] >= 2 ? ' Déplace la séance rapide, ou cours en intérieur.' : a[0] === 1 && S.p.sante.asthme ? ' Avec ton asthme, reste facile et garde ton traitement.' : '')); if (Math.max(A.grass_pollen?.[k] || 0, A.birch_pollen?.[k] || 0) >= 30) o.push('Pollens élevés.'); }
+  return o.length ? `<p>${o.join(' ')}</p>` : '';
+}
 function carteMeteo(date) {
   const j = E.diff(today(), date), man = S.meteoMan && S.meteoMan.d === date ? S.meteoMan : null;
   if (j < 0 || j > 6) return '';
   let c = '';
   if (man) { const a = E.advise(man); c = `<h2>${a.titre}</h2><p>${a.txt}</p><button class="lien" data-a="meteoRaz">Changer</button>`; }
-  else if (meteo && meteo.d) { const b = E.bestHour(meteo.d.hourly, date, j === 0 ? new Date().getHours() : 0); c = b ? `<div class="row" style="align-items:flex-start;justify-content:flex-start;gap:16px"><div class="num" style="font-size:38px;white-space:nowrap">${Math.round(b.t)} °C</div><div><h2>${b.a.n >= 3 ? b.a.titre : 'Meilleur créneau : ' + b.h + ' h'}</h2><p class="mut">${b.a.n && b.a.n < 3 ? b.a.titre + '. ' : ''}${b.a.txt} Ressenti ${Math.round(b.at)} °C, vent ${Math.round(b.vent)} km/h.</p></div></div>` : '<p class="mut">Il est tard : regarde plutôt la météo de demain.</p>'; c += `<p class="mut" style="font-size:13px">${h(S.lieu?.nom || 'Ta position')}. Données <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>`; }
+  else if (meteo && meteo.d) { const b = E.bestHour(meteo.d.hourly, date, j === 0 ? new Date().getHours() : 0); c = b ? `<div class="row" style="align-items:flex-start;justify-content:flex-start;gap:16px"><div class="num" style="font-size:38px;white-space:nowrap">${Math.round(b.t)} °C</div><div><h2>${b.a.n >= 3 ? b.a.titre : 'Meilleur créneau : ' + b.h + ' h'}</h2><p class="mut">${b.a.n && b.a.n < 3 ? b.a.titre + '. ' : ''}${b.a.txt} Ressenti ${Math.round(b.at)} °C, vent ${Math.round(b.vent)} km/h.</p></div></div>` : '<p class="mut">Il est tard : regarde plutôt la météo de demain.</p>'; if (b) c += extraMeteo(date, b.h); c += `<p class="mut" style="font-size:13px">${h(S.lieu?.nom || 'Ta position')}. Données <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>${meteo.air ? ' et CAMS (air)' : ''}. <button class="lien" style="font-size:13px;min-height:32px" data-a="lieuX">Changer de lieu</button></p>`; }
   else c = `<h2>Météo</h2>${meteo?.err ? `<p class="mut">${h(meteo.err)}</p>` : ''}${trial ? '' : `<button class="btn alt" data-a="geo">Utiliser ma position approximative</button><form data-f="ville" class="row" style="flex-direction:row"><input name="ville" id="f-ville" placeholder="Ou une ville" aria-label="Ville" required><button class="btn alt">OK</button></form>`}<p class="mut">Ou indique ce que tu vois dehors :</p><div class="pick">${[['ok', 'Rien de spécial'], ['chaud', 'Chaleur'], ['gel', 'Verglas'], ['vent', 'Vent fort'], ['orage', 'Orage'], ['pluie', 'Pluie']].map(([k, l]) => `<button class="btn alt" style="flex:1 1 auto" data-a="meteoMan" data-v="${k}|${date}">${l}</button>`).join('')}</div>`;
   return `<div class="card">${c}</div>`;
 }
@@ -92,9 +101,21 @@ function carte(t) {
   const P = t.map((_, i) => [(ox + (X[i] - x0) * k).toFixed(1), (oy + (Y[i] - y0) * k).toFixed(1)]), z = P[P.length - 1];
   return `<svg viewBox="0 0 320 220" width="100%" role="img" aria-label="Tracé GPS de la sortie"><polyline points="${P.map(p => p.join(',')).join(' ')}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${P[0][0]}" cy="${P[0][1]}" r="7" fill="#2E8B6B"/><circle cx="${z[0]}" cy="${z[1]}" r="7" fill="#FF7A2F"/></svg>`;
 }
+function carteFond(t) {
+  const m = Plus.tuiles(t, 320, 260), p = m.P.map(x => x.map(y => y.toFixed(1))), z = p[p.length - 1];
+  return `<svg viewBox="0 0 320 260" width="100%" style="border-radius:14px;background:#E8E4DC" role="img" aria-label="Tracé GPS sur la carte">${m.T.map(x => `<image href="${x.u}" x="${x.x.toFixed(1)}" y="${x.y.toFixed(1)}" width="256.5" height="256.5"/>`).join('')}<polyline points="${p.map(x => x.join(',')).join(' ')}" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/><polyline points="${p.map(x => x.join(',')).join(' ')}" fill="none" stroke="#1B4DD8" stroke-width="4" stroke-linejoin="round"/><circle cx="${p[0][0]}" cy="${p[0][1]}" r="7" fill="#2E8B6B"/><circle cx="${z[0]}" cy="${z[1]}" r="7" fill="#FF7A2F"/></svg>`;
+}
+async function imagePartage(l) {
+  await document.fonts?.ready; const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), T = (t, x, y, f, k = '#fff') => { g.font = f; g.fillStyle = k; g.fillText(t, x, y); };
+  g.fillStyle = '#1B4DD8'; g.fillRect(0, 0, W, H); T(cap(fd(l.date)), 80, 130, '600 44px Barlow'); T(String(Math.round(l.km * 100) / 100).replace('.', ',') + ' km', 74, 330, '700 210px BC');
+  [[duree(l.min * 60), 'durée'], [E.fmtPace(l.min * 60 / l.km), 'par km'], ...(l.dplus ? [[l.dplus + ' m', 'dénivelé']] : [])].forEach(([v, n], i) => { T(v, 80 + i * 320, 470, '700 92px BC'); T(n, 80 + i * 320, 520, '600 36px Barlow', '#DCE5FF'); });
+  if (l.trace?.length > 1) { const P = carte(l.trace).match(/points="([^"]+)"/)[1].split(' ').map(p => p.split(',').map(Number)), k = 2.85; g.strokeStyle = '#FF8A45'; g.lineWidth = 14; g.lineJoin = g.lineCap = 'round'; g.beginPath(); P.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](84 + x * k, 590 + y * k)); g.stroke(); }
+  else for (let i = 0; i < 9; i++) { const o = i % 2; g.fillStyle = o ? '#FF8A45' : '#9DB6FA'; g.beginPath(); g.roundRect(80 + i * 103, o ? 640 : 960, 88, o ? 540 : 220, 18); g.fill(); }
+  T('Coach de course', 80, 1285, '700 44px Barlow'); return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
 const mini = l => { if (l.trace?.length > 1) { const m = carte(l.trace).match(/points="([^"]+)"/)[1]; return `<svg viewBox="0 0 320 220" width="58" height="44" style="flex:none;background:var(--bg);border-radius:10px" aria-hidden="true"><polyline points="${m}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/></svg>`; } return IMG[l.id] ? `<img src="${IMG[l.id]}" alt="" width="58" height="44" style="flex:none;object-fit:cover;border-radius:10px">` : ''; };
 function parcours(l) {
-  if (l.trace?.length > 1) return `<div class="card"><h2>Ton parcours</h2>${carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. Le tracé reste sur ton téléphone.</p></div>`;
+  if (l.trace?.length > 1) return `<div class="card"><h2>Ton parcours</h2>${S.fond ? carteFond(l.trace) : carte(l.trace)}<p class="mut">Vert : départ. Orange : arrivée. ${S.fond ? 'Fond de carte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>.' : 'Le tracé reste sur ton téléphone.'}</p>${trial ? '' : `<button class="lien" data-a="fond">${S.fond ? 'Masquer le fond de carte' : 'Afficher les rues'}</button>${S.fond ? '' : '<p class="mut">La zone de ton parcours sera alors demandée au serveur d\'OpenStreetMap.</p>'}`}</div>`;
   if (IMG[l.id]) return `<div class="card"><h2>Ton parcours</h2><img src="${IMG[l.id]}" alt="Carte du parcours" style="width:100%;border-radius:14px;display:block"><button class="lien" data-a="carte" data-v="${l.id}">Changer la carte</button></div>`;
   return `<div class="card"><h2>Ton parcours</h2><p class="mut">Dans Forme, ouvre la course, touche l'icône de carte en haut et fais une capture.</p><button class="btn alt" data-a="carte" data-v="${l.id}">Ajouter la carte</button></div>`;
 }
@@ -110,12 +131,13 @@ ${d.modif?.rep === 'auto' ? `<div class="deep"><h2>Séance allégée automatique
 const ligne = s => { const d = done(s); return `<button class="li ${d ? 'fait' : ''}" data-a="seance" data-v="${s.id}"><span class="j">${J[E.dow(s.date)]} ${+s.date.slice(8)}</span><span class="dot ${s.type}"></span><span class="m"><b>${h(s.titre)}</b><span class="mut">${d ? '<span class="tag">Fait</span>' : s.date < today() ? 'Non fait' : h(s.desc) + (s.modif ? ' Modifié.' : '')}</span></span><span class="num">${s.type === 'race' ? E.num(s.km) + ' km' : kmT(s)}</span></button>`; };
 
 V.home = () => {
-  const t = today(), tod = S.sessions.filter(s => s.date === t), next = S.sessions.filter(s => s.date > t && !done(s)), main = tod.find(s => isRun(s) && !done(s)) || tod.find(s => !done(s)) || next[0], j = S.race ? E.diff(t, S.race.date) : 0;
+  const t = today(), tod = S.sessions.filter(s => s.date === t), next = S.sessions.filter(s => s.date > t && !done(s)), main = tod.find(s => isRun(s) && !done(s)) || tod.find(s => !done(s)) || next[0], j = S.race && !formeMode() ? E.diff(t, S.race.date) : 99;
   const older = S.sessions.filter(s => isRun(s) && s.type !== 'race' && s.date < t && !done(s) && E.diff(s.date, t) <= 2);
-  let o = `<div class="row" style="align-items:flex-end"><div><p class="mut">${cap(fd(t))}</p><h1>Aujourd'hui</h1></div>${S.race && j >= 0 ? `<button class="lien" data-a="jour" style="text-align:right">${j === 0 ? "C'est le jour J" : (S.race.type === 'trail' ? 'Trail' : 'Course') + ' dans ' + j + (j > 1 ? ' jours' : ' jour')}</button>` : ''}</div>`;
+  let o = `<div class="row" style="align-items:flex-end"><div><p class="mut">${cap(fd(t))}</p><h1>Aujourd'hui</h1></div>${S.race && !formeMode() && j >= 0 ? `<button class="lien" data-a="jour" style="text-align:right">${j === 0 ? "C'est le jour J" : (S.race.type === 'trail' ? 'Trail' : 'Course') + ' dans ' + j + (j > 1 ? ' jours' : ' jour')}</button>` : ''}</div>`;
+  const cc = !run && lireCourse(); if (cc) o += `<div class="deep"><h2>Course interrompue</h2><p>${mmss(cc.acc / 1000)}${cc.pts.length > 1 ? ' et ' + E.num(E.track(cc.pts).km) + ' km' : ''} enregistrés avant la fermeture.</p><div class="g2"><button class="btn or" data-a="repriseCourse">Reprendre</button><button class="btn" style="background:#3A4A62" data-a="finirCourse">Terminer</button></div><button class="lien" style="color:#D5DDE7" data-a="oublieCourse">Effacer cette course</button></div>`;
   if (S.stop) return o + `<div class="deep"><h2>Plan en pause</h2><p>Tu as signalé une douleur dans la poitrine, un malaise ou un essoufflement anormal. Ne cours pas avant d'avoir vu un médecin. En cas de symptôme maintenant, appelle le 15 ou le 112.</p><button class="btn alt" data-a="reprise">J'ai un avis médical favorable</button></div>`;
   const g = S.p && E.gate(S.p); if (g) return o + `<div class="warn">${g.t}</div><button class="btn" data-a="nav" data-v="profil">Ouvrir mon profil</button>`;
-  if (!main) return o + `<div class="card"><h2>${j < 0 ? 'Course passée, bravo !' : 'Rien au programme'}</h2><p class="mut">Récupère une à deux semaines, puis choisis une nouvelle course dans ton profil.</p><button class="btn" data-a="nav" data-v="profil">Choisir une course</button></div>`;
+  if (!main) return o + `<div class="card"><h2>${j < 0 ? 'Course passée, bravo !' : 'Rien au programme'}</h2><p class="mut">Récupère une à deux semaines, puis choisis une nouvelle course, ou garde la forme sans objectif.</p><button class="btn" data-a="nav" data-v="profil">Choisir une course</button><button class="btn alt" data-a="modeForme">Garder la forme sans course</button></div>`;
   if (main.date !== t) o += `<p class="mut">${tod.length ? 'Séance du jour faite. ' : 'Repos aujourd\'hui. '}Prochaine séance ${E.diff(t, main.date) === 1 ? 'demain' : fd(main.date, { weekday: 'long' })} :</p>`;
   o += `<div class="hero"><div class="row" style="align-items:flex-start"><div><p style="font-weight:600">${h(main.desc)}</p><div class="num" style="font-size:${main.titre.length > 16 ? 38 : 48}px;margin-top:6px">${h(main.titre)}</div></div></div>${prof(main)}<p style="font-weight:600">${[main.min ? E.fmtTime(main.min * 60) : '', main.km ? E.num(main.km) + ' km' : '', main.dplus ? main.dplus + ' m D+' : ''].filter(Boolean).join(', ')}</p><button class="btn" data-a="seance" data-v="${main.id}">Voir la séance</button></div>`;
   if (j > 3) o += `<button class="btn alt" data-a="nav" data-v="report">Changer le jour de ma prochaine course</button>`;
@@ -133,7 +155,7 @@ V.plan = () => {
   const W = weeksOf(); if (!W.length) return `<h1>Plan</h1>${S.warn.map(w => `<div class="warn">${h(w)}</div>`).join('')}<button class="btn" data-a="nav" data-v="profil">Ouvrir mon profil</button>`;
   const cur = Math.max(0, W.findIndex(w => today() < E.addD(w.mon, 7))), i = Math.min(W.length - 1, Math.max(0, cur + ui.sem)), w = W[i], km = w.s.filter(s => s.type !== 'race').reduce((a, s) => a + (s.km || 0), 0), dp = w.s.filter(s => s.type !== 'race').reduce((a, s) => a + (s.dplus || 0), 0);
   const mx = Math.max(...W.map(x => x.s.reduce((a, s) => a + (s.km || 0), 0)), 1);
-  return `<div><p class="mut">${h(S.race.nom || 'Ta course')}, ${E.num(S.race.km)} km${S.race.type === 'trail' ? ' et ' + S.race.dplus + ' m D+' : ''}, ${fd(S.race.date, { day: 'numeric', month: 'long' })}</p><h1>Semaine ${i + 1} sur ${W.length}</h1></div>
+  return `<div><p class="mut">${formeMode() ? 'Garder la forme, sans course' : `${h(S.race.nom || 'Ta course')}, ${E.num(S.race.km)} km${S.race.type === 'trail' ? ' et ' + S.race.dplus + ' m D+' : ''}, ${fd(S.race.date, { day: 'numeric', month: 'long' })}`}</p><h1>Semaine ${i + 1} sur ${W.length}</h1></div>
 ${S.warn.map(x => `<div class="warn">${h(x)}</div>`).join('')}
 <div class="card"><div class="row"><div><div class="num" style="font-size:42px">${E.num(km)} km</div><p class="mut">${dp ? dp + ' m D+, ' : ''}${w.phase.toLowerCase()}</p></div><div class="row"><button class="btn alt" data-a="sem" data-v="-1" aria-label="Semaine précédente" ${i ? '' : 'disabled'}>‹</button><button class="btn alt" data-a="sem" data-v="1" aria-label="Semaine suivante" ${i < W.length - 1 ? '' : 'disabled'}>›</button></div></div>
 ${W.length > 2 ? `<div class="bars" style="height:54px" role="img" aria-label="Volume de chaque semaine">${W.map((x, k) => `<div><s style="height:${Math.max(6, x.s.reduce((a, s) => a + (s.km || 0), 0) / mx * 100)}%;${k === i ? 'background:var(--blue)' : ''}"></s></div>`).join('')}</div>` : ''}</div>
@@ -155,7 +177,7 @@ ${d ? '' : `<div class="card"><h2>Déplacer</h2><form data-f="move"><input type=
 V.renfo = s => `<button class="lien" data-a="nav" data-v="plan">‹ Plan</button><div><p class="mut">${cap(fd(s.date))}, ${s.min} min</p><h1>${h(s.titre)}</h1></div>
 <p>Échauffe-toi 5 min. Repose-toi 1 min entre les séries. Aucune répétition ne doit faire mal.</p>
 <div class="card" style="gap:0">${RENFO[s.bloc].slice(0, s.min < 35 && s.bloc === 'A' ? 4 : 5).map(e => `<div class="li"><span class="m"><b>${e[0]}</b><span class="mut">${e[1]} Plus facile : ${e[2].toLowerCase()}.</span></span><span class="num" style="white-space:normal;width:84px;text-align:right;font-size:20px;line-height:1.1">${s.min < 35 && s.bloc === 'A' ? e[3].replace('3 ×', '2 ×') : e[3]}</span></div>`).join('')}</div>
-<button class="btn" data-a="repos1">Lancer 1 min de repos</button><button class="btn ${done(s) ? 'alt' : 'or'}" data-a="renfoOk" data-v="${s.id}">${done(s) ? 'Marquer comme non faite' : 'Séance terminée'}</button>`;
+<button class="btn" data-a="guideRenfo" data-v="${s.id}">Démarrer la séance guidée</button><button class="btn ${done(s) ? 'alt' : 'or'}" data-a="renfoOk" data-v="${s.id}">${done(s) ? 'Marquer comme non faite' : 'Séance terminée'}</button>`;
 V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
@@ -181,14 +203,16 @@ ${l.src && !l.rpe ? `<div class="card"><h2>Comment c'était ?</h2><p class="mut"
 ${parcours(l)}
 ${a.notes.map(n => `<div class="card"><p>${h(n)}</p></div>`).join('')}
 ${a.props.map((x, i) => `<div class="deep"><h2>${h(x.titre)}</h2>${x.avant ? `<div class="num" style="font-size:36px"><span style="opacity:.6;text-decoration:line-through">${E.num(x.avant)} km</span> → ${E.num(x.apres)} km</div>` : ''}<p>${h(x.pourquoi)}</p>${x.rep ? `<p class="mut">${x.rep === 'auto' ? `Ton plan a été modifié automatiquement.</p><button class="btn" style="background:#3A4A62" data-a="annule" data-v="${l.id}|${i}">Annuler ce changement</button><p>` : x.rep === 'oui' ? 'Plan modifié.' : 'Plan inchangé. Écoute tes sensations.'}</p>` : `<div class="g2"><button class="btn or" data-a="prop" data-v="${l.id}|${i}|oui">Accepter</button><button class="btn" style="background:#3A4A62" data-a="prop" data-v="${l.id}|${i}|non">Garder mon plan</button></div>`}</div>`).join('')}
+<div class="card"><h2>Mes notes</h2><form data-f="note"><input type="hidden" name="id" value="${l.id}"><textarea name="n" rows="3" maxlength="500" aria-label="Notes sur la sortie" style="font:16px Barlow,sans-serif" placeholder="Sensations, terrain, ravitaillement">${h(l.note || '')}</textarea><button class="btn alt">Enregistrer la note</button></form></div>
+<button class="btn" data-a="image" data-v="${l.id}">Partager en image</button>${l.trace?.length > 1 ? `<button class="btn alt" data-a="gpx" data-v="${l.id}">Exporter le tracé (GPX)</button>` : ''}
 <div class="g2"><button class="btn alt" data-a="partager" data-v="${l.id}">Copier le résumé</button><button class="btn alt" data-a="suppr" data-v="${l.id}">${ui.sup === l.id ? 'Confirmer' : 'Supprimer'}</button></div>`;
 };
 V.suivi = () => {
   const t = today(), m0 = E.addD(t, -E.dow(t)), wk = [...Array(8)].map((_, i) => { const m = E.addD(m0, (i - 6) * 7), e = E.addD(m, 6), inn = x => x.date >= m && x.date <= e; return { m, f: S.logs.filter(inn).reduce((a, l) => a + l.km, 0), p: S.sessions.filter(s => inn(s)).reduce((a, s) => a + (s.km || 0), 0) }; }), mx = Math.max(10, ...wk.map(w => Math.max(w.f, w.p)));
-  const tot = S.logs.reduce((a, l) => a + l.km, 0), pr = E.predict(S.p, S.race), prevu = S.sessions.filter(s => s.date < t && s.type !== 'race'), ok = prevu.filter(done).length, logs = [...S.logs].sort((a, b) => a.date < b.date ? 1 : -1);
-  return `<h1>Suivi</h1>
+  const tot = S.logs.reduce((a, l) => a + l.km, 0), pr = E.predict(S.p, formeMode() ? { type: 'route', km: 10, dplus: 0 } : S.race), prevu = S.sessions.filter(s => s.date < t && s.type !== 'race'), ok = prevu.filter(done).length, logs = [...S.logs].sort((a, b) => a.date < b.date ? 1 : -1);
+  return `<h1>Suivi</h1>${onglets('suivi')}
 <button class="btn" data-a="capture">Ajouter ma course avec une capture</button><button class="lien" data-a="nav" data-v="importer">Importer tout mon historique depuis Santé</button>${S.imp ? `<p class="mut">Dernier import : ${fd(S.imp)}.</p>` : ''}
-<div class="hero"><p style="font-weight:600">Temps probable, ${h(S.race?.nom || 'ta course')}</p>${pr ? `<div class="num" style="font-size:40px">${E.fmtTime(pr[0])} à ${E.fmtTime(pr[1])}</div><p class="mut">Estimation à partir de ton chrono${S.race.type === 'trail' ? ' et du dénivelé. Un terrain technique peut allonger ce temps.' : ', si tu es bien entraîné pour la distance.'}</p>` : `<p>Ajoute un chrono récent dans ton profil pour l'estimer.</p><button class="btn" data-a="nav" data-v="profil">Ajouter un chrono</button>`}</div>
+<div class="hero"><p style="font-weight:600">Temps probable, ${formeMode() ? '10 km' : h(S.race?.nom || 'ta course')}</p>${pr ? `<div class="num" style="font-size:40px">${E.fmtTime(pr[0])} à ${E.fmtTime(pr[1])}</div><p class="mut">Estimation à partir de ton chrono${S.race.type === 'trail' ? ' et du dénivelé. Un terrain technique peut allonger ce temps.' : ', si tu es bien entraîné pour la distance.'}</p>` : `<p>Ajoute un chrono récent dans ton profil pour l'estimer.</p><button class="btn" data-a="nav" data-v="profil">Ajouter un chrono</button>`}</div>
 <div class="card"><h2>Kilomètres par semaine</h2><div class="bars" role="img" aria-label="Kilomètres courus et prévus par semaine">${wk.map(w => `<div><span>${w.f ? Math.round(w.f) : ''}</span><s style="height:${Math.max(w.p, w.f) / mx * 78}%"><u style="height:${w.f ? w.f / Math.max(w.p, w.f) * 100 : 0}%"></u></s><span>${+w.m.slice(8)}/${+w.m.slice(5, 7)}</span></div>`).join('')}</div><p class="mut">Orange : couru. Clair : prévu.</p></div>
 <div class="card g3" style="display:grid"><div><div class="num" style="font-size:30px">${E.num(tot)}</div><span class="mut">km au total</span></div><div><div class="num" style="font-size:30px">${S.logs.length}</div><span class="mut">${S.logs.length > 1 ? 'sorties' : 'sortie'}</span></div><div><div class="num" style="font-size:30px">${prevu.length ? Math.round(ok / prevu.length * 100) + ' %' : '–'}</div><span class="mut">du plan suivi</span></div></div>
 ${carteConseils()}
@@ -196,6 +220,29 @@ ${carteForme()}
 <div class="g2"><button class="btn alt" data-a="libre">Courir avec l'iPhone</button><button class="btn alt" data-a="noter" data-v="">Saisir une sortie</button></div>
 
 <div class="card" style="gap:0"><h2 style="margin-bottom:4px">Historique</h2>${logs.length ? logs.slice(0, 60).map(l => `<button class="li" data-a="analyse" data-v="${l.id}">${mini(l)}<span class="m"><b>${cap(fd(l.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</b><span class="mut">${h(l.a.titre)}</span></span><span class="num">${E.num(l.km)} km</span></button>`).join('') : '<p class="mut">Tes sorties apparaîtront ici.</p>'}</div>`;
+};
+const onglets = c => `<div class="seg">${[['suivi', 'Courses'], ['progres', 'Progrès'], ['outils', 'Outils']].map(([k, l]) => `<button data-a="nav" data-v="${k}" aria-pressed="${k === c}">${l}</button>`).join('')}</div>`;
+V.progres = () => {
+  const t = today(), c = Plus.charge(S.p, S.logs, t), rec = Plus.records(S.logs), B = Plus.badges(S.logs, S.renfo, t), se = Plus.serie(S.logs, t), mois = t.slice(0, 7), km = S.logs.filter(l => l.date.startsWith(mois)).reduce((a, l) => a + l.km, 0), an = S.logs.filter(l => l.date.startsWith(t.slice(0, 4))), ch = Plus.chrono(S.p, S.logs, t);
+  const m0 = Plus.lundi(t), J2 = {}; for (const l of S.logs) J2[l.date] = (J2[l.date] || 0) + l.km;
+  let g = ''; if (c && !c.trop) { const mx = Math.max(...c.pts.flatMap(x => [x.c, x.a]), 1), P = k => c.pts.map((x, i) => (i / Math.max(1, c.pts.length - 1) * 320).toFixed(1) + ',' + (112 - x[k] / mx * 104).toFixed(1)).join(' '); g = `<svg viewBox="0 0 320 116" width="100%" role="img" aria-label="Forme et fatigue au fil des semaines"><polyline points="${P('a')}" fill="none" stroke="#FF8A45" stroke-width="2.5"/><polyline points="${P('c')}" fill="none" style="stroke:light-dark(#1B4DD8,#7F9EF8)" stroke-width="3.5"/></svg>`; }
+  return `<h1>Suivi</h1>${onglets('progres')}
+${ch ? `<div class="deep"><h2>Nouveau chrono détecté</h2><p>Ta sortie du ${fd(ch.l.date, { day: 'numeric', month: 'long' })} vaut ${E.num(ch.km)} km à plat en ${duree(ch.sec)}. ${S.p.ref ? "C'est mieux que le chrono de ton profil." : 'Elle peut servir à calculer tes allures.'}</p><button class="btn or" data-a="chrono">Mettre à jour mes allures</button></div>` : ''}
+<div class="card"><h2>Objectif du mois</h2>${S.but ? `<div class="row"><div class="num" style="font-size:36px">${E.num(km)} / ${S.but} km</div><b>${Math.round(km / S.but * 100)} %</b></div><div class="jauge"><i style="width:${Math.min(100, km / S.but * 100)}%"></i></div>` : `<p class="mut">Tu as couru ${E.num(km)} km ce mois-ci. Fixe-toi un repère.</p>`}<form data-f="but" class="row" style="flex-direction:row"><input name="but" id="f-but" type="number" inputmode="numeric" min="0" max="1000" value="${S.but || ''}" placeholder="Kilomètres par mois" aria-label="Objectif en kilomètres par mois"><button class="btn alt">OK</button></form><p class="mut">Ton plan reste prioritaire : n'ajoute pas de sorties pour atteindre ce chiffre.</p></div>
+<div class="card"><h2>${c && !c.trop ? c.avis[0] : 'Forme et fatigue'}</h2>${c && !c.trop ? `<p>${c.avis[1]}</p>${g}<p class="mut">Bleu : forme (6 semaines). Orange : fatigue (7 jours). Repère calculé avec la durée et l'effort.</p>` : `<p class="mut">Il faut au moins 3 semaines de courses enregistrées${c ? '. Encore ' + c.reste + (c.reste > 1 ? ' jours' : ' jour') : ''}.</p>`}</div>
+<div class="card"><h2>${se > 1 ? se + ' semaines de suite' : 'Régularité'}</h2><div class="cal" role="img" aria-label="Jours courus sur 12 semaines">${[...Array(12)].map((_, i) => `<div>${[...Array(7)].map((_, j) => { const d = E.addD(m0, (i - 11) * 7 + j), k = J2[d]; return `<i style="${d > t ? 'opacity:.35' : k ? `background:${k >= 12 ? 'var(--or)' : 'light-dark(#1B4DD8,#7F9EF8)'};opacity:${k >= 12 ? 1 : Math.min(1, 0.45 + k / 18)}` : ''}"></i>`; }).join('')}</div>`).join('')}</div><p class="mut">Une colonne par semaine, du lundi au dimanche. Orange : 12 km ou plus.</p></div>
+<div class="card g3" style="display:grid"><div><div class="num" style="font-size:30px">${E.num(an.reduce((a, l) => a + l.km, 0))}</div><span class="mut">km en ${t.slice(0, 4)}</span></div><div><div class="num" style="font-size:30px">${an.reduce((a, l) => a + (l.dplus || 0), 0)}</div><span class="mut">m D+</span></div><div><div class="num" style="font-size:30px">${E.fmtTime(an.reduce((a, l) => a + l.min, 0) * 60)}</div><span class="mut">de course</span></div></div>
+<div class="card" style="gap:0"><h2 style="margin-bottom:4px">Mes records</h2>${rec.length ? rec.map(x => `<button class="li" ${x.id ? `data-a="analyse" data-v="${x.id}"` : 'disabled'}><span class="m"><b>${x.n}</b><span class="mut">${x.sem ? 'Semaine du ' : ''}${fd(x.date, { day: 'numeric', month: 'long', year: 'numeric' })}</span></span><span class="num">${x.v}</span></button>`).join('') : '<p class="mut">Enregistre une course pour ouvrir ton palmarès.</p>'}</div>
+<div class="card"><h2>Badges : ${B.filter(b => b.ok).length} sur ${B.length}</h2><div class="g2">${[...B].sort((a, b) => b.ok - a.ok || b.v / b.o - a.v / a.o).map(b => `<div class="badge ${b.ok ? 'ok' : ''}"><b>${b.t}</b>${b.ok ? 'Obtenu' : E.num(Math.floor(b.v)) + ' sur ' + b.o + `<div class="jauge" style="margin-top:6px"><i style="width:${b.v / b.o * 100}%"></i></div>`}</div>`).join('')}</div></div>`;
+};
+V.outils = () => {
+  const z = Plus.zones(S.p, S.logs), a = E.paces(S.p), v = Plus.vma(S.p.ref), c = ui.calc || { km: 10, h: 0, m: 50, s: 0 }, sec = c.h * 3600 + c.m * 60 + c.s;
+  return `<h1>Suivi</h1>${onglets('outils')}
+<div class="card" style="gap:0"><h2 style="margin-bottom:4px">Routines guidées</h2>${Object.entries(ROUTINES).map(([k, x]) => `<button class="li" data-a="routine" data-v="${k}"><span class="m"><b>${x.t}</b><span class="mut">${x.d}</span></span><span class="num">${Math.round(x.l.reduce((t, e) => t + (e[2] + 5) * (e[3] ? 2 : 1), 0) / 60)} min</span></button>`).join('')}</div>
+<div class="card"><h2>Calculateur d'allure</h2><form data-f="calc"><div class="g2">${F('ck', 'Distance (km)', c.km, 'type="number" inputmode="decimal" step="0.001" min="0.1" max="300" required')}${F('ch', 'Heures', c.h, 'type="number" inputmode="numeric" min="0" max="60"')}${F('cm', 'Minutes', c.m, 'type="number" inputmode="numeric" min="0" max="59"')}${F('cs', 'Secondes', c.s, 'type="number" inputmode="numeric" min="0" max="59"')}</div><button class="btn alt">Calculer</button></form>${sec ? `<div class="g2"><div><div class="num" style="font-size:32px">${E.fmtPace(sec / c.km)}</div><span class="mut">par km</span></div><div><div class="num" style="font-size:32px">${E.num(c.km / sec * 3600)}</div><span class="mut">km/h</span></div></div><table><tr><th>À effort équivalent</th><th>Temps</th></tr>${[['5 km', 5], ['10 km', 10], ['Semi', 21.0975], ['Marathon', 42.195]].map(([n, k]) => `<tr><td>${n}</td><td><b>${duree(sec * Math.pow(k / c.km, 1.06))}</b></td></tr>`).join('')}</table><p class="mut">Estimation sur route plate, avec l'entraînement adapté à la distance.</p>` : ''}</div>
+<div class="card"><h2>Mes allures</h2>${a ? `<table>${[['Facile', E.fmtPace(a.facile[0]) + ' à ' + E.fmtPace(a.facile[1])], ['Marathon', E.fmtPace(a.mara)], ['Semi', E.fmtPace(a.semi)], ['Seuil', E.fmtPace(a.seuil)], ['10 km', E.fmtPace(a.dix)], ['Vite', E.fmtPace(a.court)]].map(([n, x]) => `<tr><td>${n}</td><td><b>${x}</b> /km</td></tr>`).join('')}</table><p class="mut">VMA estimée : ${E.num(v)} km/h.</p>` : '<p class="mut">Ajoute un chrono récent dans ton profil pour les calculer.</p><button class="btn alt" data-a="nav" data-v="profil">Ajouter un chrono</button>'}</div>
+<div class="card"><h2>Mes zones cardiaques</h2>${z ? `<table>${z.z.map(x => `<tr><td>${x.n}</td><td><b>${x.a} à ${x.b}</b> bpm</td></tr>`).join('')}</table><p class="mut">Cœur maximal ${z.vu ? 'mesuré pendant tes courses' : "estimé d'après ton âge"} : ${z.max} bpm. L'écart réel peut dépasser 10 bpm : fie-toi d'abord à ta respiration.</p>` : '<p class="mut">Avec un problème de cœur ou de tension, tes zones se fixent avec ton médecin.</p>'}</div>
+<div class="card"><h2>Mes chaussures</h2>${S.shoes.map(x => { const k = x.km0 + S.logs.filter(l => l.sh === x.id).reduce((t, l) => t + l.km, 0); return `<div><div class="row"><b>${h(x.nom)}</b><span>${Math.round(k)} / ${x.max} km</span></div><div class="jauge"><i style="width:${Math.min(100, k / x.max * 100)}%"></i></div><div class="row"><button class="lien" data-a="shoe" data-v="${x.id}">${x.on ? 'Paire utilisée' : 'Utiliser cette paire'}</button><button class="lien" data-a="shoeX" data-v="${x.id}">Retirer</button></div>${k >= x.max * 0.9 ? '<p class="mut">Bientôt en fin de vie. Regarde l\'usure de la semelle et ne change pas de paire juste avant une course.</p>' : ''}</div>`; }).join('')}<form data-f="shoe"><div class="g2">${F('sn', 'Modèle', '', 'maxlength="40" required autocomplete="off"')}${F('sk', 'Km déjà faits', 0, 'type="number" inputmode="numeric" min="0" max="3000"')}</div><button class="btn alt">Ajouter une paire</button></form><p class="mut">La paire utilisée est comptée dans chaque nouvelle course. Repère d'usure : 700 km.</p></div>`;
 };
 V.importer = () => `<button class="lien" data-a="nav" data-v="suivi">‹ Suivi</button><h1>Importer mes courses</h1>
 ${ui.imp != null ? `<div class="deep" role="status"><h2>Lecture en cours</h2><div class="num" id="imp-p" style="font-size:44px">${ui.imp} %</div><p>Garde l'application ouverte. Cela peut prendre quelques minutes.</p></div>` : `<p>Tes courses de l'app Exercice sont enregistrées dans Santé. L'application y reprend la distance, la durée, le dénivelé, le cœur et le parcours. Tu n'as rien à saisir.</p>
@@ -233,17 +280,21 @@ V.menus = () => {
 <div class="card" style="gap:0">${li('Petit déjeuner', 'matin', 0)}${seance ? li('1 à 2 h avant de courir', 'collation', 0) : ''}${li('Déjeuner', seance ? 'seance' : 'repos', 0)}${li('Dîner', seance ? 'seance' : 'repos', 3)}</div>
 ${pro ? '<div class="card"><p>Dans ta situation, les quantités se décident avec un médecin ou un diététicien.</p></div>' : `<div class="card"><h2>Repères</h2><ul><li>Protéines : environ ${Math.round(S.p.poids * 1.4 / 5) * 5} à ${Math.round(S.p.poids * 1.8 / 5) * 5} g par jour, réparties sur les repas.</li>${dur ? '<li>Après la séance : un repas complet dans les 2 heures.</li>' : ''}<li>Bois à ta soif, un peu plus quand il fait chaud.</li></ul></div>`}
 <p class="mut">Ce sont des repères, pas des interdits. Mange davantage si tu as faim. En cas d'allergie, vérifie chaque ingrédient.</p>
-${S.race ? '<button class="btn alt" data-a="jour">Manger et boire le jour de la course</button>' : ''}`;
+${S.race && !formeMode() ? '<button class="btn alt" data-a="jour">Manger et boire le jour de la course</button>' : ''}`;
 };
 V.jour = () => {
   const r = S.race, tr = r.type === 'trail', pr = E.predict(S.p, r), lg = pr ? pr[1] / 3600 : (r.km + (tr ? r.dplus / 100 : 0)) * 0.11, k = Math.max(1, Math.round(r.km * 0.25)), k2 = Math.round(r.km * 0.77), a = E.paces(S.p);
   const it = (x, t, d) => `<div class="li" style="align-items:flex-start"><span class="num" style="width:86px;white-space:normal;font-size:21px">${x}</span><span class="m"><b>${t}</b><span class="mut">${d}</span></span></div>`;
   const fuel = lg < 1.25 ? ['Pas indispensable', 'Sur moins de 1 h 15, un bon petit déjeuner suffit.'] : lg < 2.5 ? ['30 à 60 g de glucides', 'Une prise toutes les 20 à 30 min, déjà testée.'] : ['40 à 60 g de glucides', 'Jusqu\'à 90 g si tu t\'es entraîné à le digérer.'];
+  const but = ui.obj || (pr ? Math.round((pr[0] + pr[1]) / 120) * 60 : 0), LC = ['Dossard et papiers', 'Règlement et horaires vérifiés', 'Tenue et chaussures déjà portées', 'Montre et téléphone chargés', ...(tr ? ['Eau et gobelet', 'Couverture de survie', 'Coupe-vent, gants, bonnet', 'Matériel obligatoire'] : ['Crème anti-frottements']), 'Ravitaillement déjà testé', 'Petit déjeuner prévu'];
   return `<button class="lien" data-a="nav" data-v="home">‹ Aujourd'hui</button><div><p class="mut">${cap(fd(r.date))}</p><h1>${h(r.nom || 'Jour de course')}</h1></div>
 <div class="hero"><div class="row"><div class="num">${E.num(r.km)} km</div>${tr ? `<div class="num" style="font-size:32px">${r.dplus} m D+</div>` : ''}</div>${pr ? `<p style="font-weight:600">Temps probable : ${E.fmtTime(pr[0])} à ${E.fmtTime(pr[1])}</p>` : ''}</div>
 <div class="card" style="gap:0">${it('Km 0 à ' + k, 'Pars en retenue', a && !tr ? 'Quelques secondes par km plus lent que ton objectif.' : 'Reste capable de parler.')}${tr ? it('Montées', 'Marche dès que ça pique', 'Petits pas, buste droit.') + it('Descentes', 'Relâche, sans freiner', 'Pas courts, regard loin devant.') : it('Milieu', 'Trouve ton rythme', 'Régulier, épaules relâchées.')}${it('Km ' + k2 + ' à ' + Math.round(r.km), "Donne ce qu'il reste", 'Accélère un peu si tu te sens bien.')}</div>
 <div class="card" style="gap:0">${it('3 h avant', 'Petit déjeuner habituel', "Rien de nouveau ce jour-là.")}${S.p.sante.diabete ? it('En course', 'Selon ton suivi médical', 'Ton ravitaillement se décide avec ton médecin.') : it('Par heure', fuel[0], fuel[1])}${it('À boire', 'Petites gorgées, à la soif', 'Même par temps froid, sans te forcer.')}</div>
-<div class="card"><h2>À préparer</h2><ul><li>Dossard, papiers, règlement et horaires</li><li>Tenue et chaussures déjà portées en sortie longue</li>${tr ? '<li>Eau, téléphone chargé, couverture de survie, coupe-vent</li><li>Matériel obligatoire imposé par le règlement</li>' : '<li>Ravitaillement déjà testé</li>'}</ul><p class="mut">En cas de douleur dans la poitrine ou de malaise, arrête-toi et préviens les secours (112).</p></div>
+<div class="card"><h2>Mon objectif de temps</h2><form data-f="obj" class="g3" style="display:grid;align-items:end">${F('oh', 'Heures', but ? Math.floor(but / 3600) : '', 'type="number" inputmode="numeric" min="0" max="40"')}${F('om', 'Minutes', but ? Math.round(but % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59"')}<button class="btn alt">OK</button></form>
+${but && !tr ? `<table><tr><th>Passage</th><th>Temps</th></tr>${Plus.passage(r.km, but, r.km <= 12 ? 1 : 5).map(([k, t]) => `<tr><td>${E.num(k)} km</td><td><b>${duree(t)}</b></td></tr>`).join('')}</table><p class="mut">Allure moyenne ${E.fmtPace(but / r.km)} /km, avec un départ un peu plus lent.</p>` : but ? `<p>Soit environ ${E.fmtPace(but / (r.km + r.dplus / 100))} par km-effort (100 m de montée comptent pour 1 km).</p><p class="mut">En trail, les temps de passage dépendent du profil. Fie-toi à l'effort et aux barrières horaires.</p>` : ''}
+${!S.p.sante.diabete && Plus.ravito(but).length ? `<p><b>Manger à :</b> ${Plus.ravito(but).map(t => E.fmtTime(t)).join(', ')}.</p>` : ''}</div>
+<div class="card"><h2>À préparer : ${LC.filter(x => S.check[r.date + x]).length} sur ${LC.length}</h2>${LC.map(x => `<label class="check"><input type="checkbox" data-k="${h(r.date + x)}" ${S.check[r.date + x] ? 'checked' : ''}><span>${x}</span></label>`).join('')}<p class="mut">En cas de douleur dans la poitrine ou de malaise, arrête-toi et préviens les secours (112).</p></div>
 ${r.date <= today() && !S.logs.some(l => l.sid === r.date + '-race') ? `<button class="btn or" data-a="noter" data-v="${r.date}-race">Enregistrer ma course</button>` : ''}`;
 };
 V.restaure = () => `<button class="lien" data-a="nav" data-v="${S.p ? 'profil' : 'accueil'}">‹ Retour</button><h1>Restaurer</h1><p>La sauvegarde remplace les données présentes sur ce téléphone.</p><button class="btn" data-a="fsauve">Choisir le fichier de sauvegarde</button><form data-f="colle" class="card"><label class="f">Ou colle le texte de ta sauvegarde<textarea name="tx" rows="8" required></textarea></label><button class="btn alt">Restaurer ce texte</button></form>`;
@@ -253,7 +304,7 @@ function draw() {
   const v = !S.p && !['profil', 'accueil', 'restaure'].includes(ui.v) ? 'accueil' : ui.v;
   $('#vue').innerHTML = (V[v] || V.home)();
   const n = $('#nav'); n.hidden = !S.p;
-  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home', importer: 'suivi' }[v] || v;
+  const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home', importer: 'suivi', progres: 'suivi', outils: 'suivi' }[v] || v;
   n.innerHTML = [['home', "Aujourd'hui"], ['plan', 'Plan'], ['suivi', 'Suivi'], ['menus', 'Menus'], ['profil', 'Profil']].map(([k, l]) => `<button data-a="nav" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</button>`).join('');
 }
 
@@ -261,8 +312,9 @@ function draw() {
 async function chargeMeteo(force) {
   if (trial || !S.lieu || (!force && meteo?.d && Date.now() - meteo.at < 18e5)) return;
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&past_days=1&forecast_days=7&timezone=auto`);
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=sunrise,sunset&past_days=1&forecast_days=7&timezone=auto`);
     if (!r.ok) throw 0; meteo = { d: await r.json(), at: Date.now() };
+    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${S.lieu.lat}&longitude=${S.lieu.lon}&hourly=european_aqi,grass_pollen,birch_pollen&forecast_days=5&timezone=auto`).then(x => x.ok ? x.json() : null).then(x => { if (x?.hourly && meteo.d) { meteo.air = x.hourly; if (['home', 'seance'].includes(ui.v)) draw(); } }).catch(() => {});
   } catch { meteo = { err: 'Météo indisponible pour le moment. Ta séance reste valable.' }; }
   if (['home', 'seance'].includes(ui.v)) draw();
 }
@@ -274,8 +326,8 @@ const bip = (f = 880) => { try { actx ||= new (window.AudioContext || window.web
 const veille = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (S.p && (lsLit()?.t || 0) <= S.t) save(); return; } if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (ui.v === 'home') draw(); } } } });
 const ecoule = () => (run.acc + (run.t0 ? Date.now() - run.t0 : 0)) / 1000;
-function demarre(s) {
-  run = { s, st: s ? steps(s) : [], t0: Date.now(), acc: 0, i: -1, pts: [], brk: false, gps: 'Recherche du GPS…', fin: false };
+function demarre(s, x) {
+  run = { s, st: x ? x.st : s ? steps(s) : [], t0: Date.now(), acc: x ? x.acc : 0, i: -1, pts: x ? x.pts : [], brk: !!x, gps: 'Recherche du GPS…', fin: false };
   veille(); bip(); $('#plein').hidden = false; document.body.style.overflow = 'hidden';
   $('#plein').innerHTML = `<div class="etape" id="r-n">Course libre</div><div class="num chr" id="r-t">0:00</div><p id="r-c" style="font-size:19px"></p><div class="g3"><div><div class="num" id="r-km">0,00</div><span class="mut">km</span></div><div><div class="num" id="r-al">–</div><span class="mut">par km</span></div><div><div class="num" id="r-tot">0:00</div><span class="mut">total</span></div></div><p class="mut" id="r-g"></p><p class="mut" id="r-s"></p><div style="flex:1"></div><div class="g2"><button class="btn or" data-a="pause" id="r-p">Pause</button><button class="btn" style="background:#26303D" data-a="passer" ${s ? '' : 'disabled'}>Étape suivante</button></div><button class="btn red" data-a="finir">Terminer</button><p class="mut">Garde cet écran allumé : l'iPhone coupe le GPS d'une application web quand il se verrouille. Avec une montre, laisse le téléphone et note ta séance ensuite.</p>`;
   if (trial) run.gps = "Le GPS ne marche pas dans cette version d'essai. Le minuteur et la voix fonctionnent.";
@@ -284,7 +336,7 @@ function demarre(s) {
     const b = { lat: c.latitude, lon: c.longitude, ele: c.altitudeAccuracy && c.altitudeAccuracy < 15 ? c.altitude : NaN, t: Date.now(), brk: run.brk }, a = run.pts[run.pts.length - 1];
     if (a && !b.brk && E.hav(a, b) < Math.max(4, c.accuracy / 4)) return; run.brk = false; run.pts.push(b);
   }, e => { run && (run.gps = e.code === 1 ? "GPS refusé. Autorise la localisation dans les réglages d'iOS, ou saisis ta distance à la fin." : 'GPS indisponible pour le moment.'); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
-  tick = setInterval(maj, 500); maj();
+  tick = setInterval(maj, 500); maj(); gardeCourse();
 }
 const duree = s => mmss(Math.round(s));
 const mmss = s => { s = Math.max(0, Math.floor(s)); const hh = Math.floor(s / 3600); return (hh ? hh + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0'); };
@@ -297,10 +349,26 @@ function maj() {
   else { set('#r-n', run.s ? 'Séance terminée' : 'Course libre'); set('#r-t', mmss(e)); set('#r-c', run.s ? 'Tu peux continuer tranquillement ou terminer.' : ''); set('#r-s', ''); }
   if (i !== run.i) { run.i = i; if (run.s) { bip(1100); say(x ? x.n + '. ' + (x.s >= 60 ? E.num(x.s / 60) + ' minutes' : x.s + ' secondes') + '. ' + x.t.replace('/km', 'par kilomètre') : 'Séance terminée. Bravo !'); } }
   set('#r-tot', mmss(e)); set('#r-g', run.gps);
-  if (run.pts.length > 1 && Date.now() - (run.calc || 0) > 2500) { run.calc = Date.now(); const T = E.track(run.pts), rec = E.track(run.pts.filter(q => q.t > Date.now() - 45000)); set('#r-km', T.km.toFixed(2).replace('.', ',')); set('#r-al', rec.km > 0.03 ? E.fmtPace(rec.sec / rec.km) : '–'); if (Math.floor(T.km) > (run.kmDit || 0)) { run.kmDit = Math.floor(T.km); say('Kilomètre ' + run.kmDit + ', en ' + E.fmtPace(T.splits[run.kmDit - 1]).replace(':', ' minutes ')); } }
+  if (Date.now() - (run.sv || 0) > 10000) { run.sv = Date.now(); gardeCourse(); }
+  if (run.pts.length > 1 && Date.now() - (run.calc || 0) > 2500) { run.calc = Date.now(); const T = E.track(run.pts), rec = E.track(run.pts.filter(q => q.t > Date.now() - 45000)); set('#r-km', T.km.toFixed(2).replace('.', ',')); set('#r-al', rec.km > 0.03 ? E.fmtPace(rec.sec / rec.km) : '–'); alerteAllure(x, rec); if (Math.floor(T.km) > (run.kmDit || 0)) { run.kmDit = Math.floor(T.km); say('Kilomètre ' + run.kmDit + ', en ' + E.fmtPace(T.splits[run.kmDit - 1]).replace(':', ' minutes ')); } }
+}
+// Alerte vocale d'allure, sur le plat seulement : trop vite en facile, hors cible en effort.
+function alerteAllure(x, rec) {
+  const a = E.paces(S.p); if (!x || !run.t0 || !a || rec.km < 0.06 || S.race?.type === 'trail' && x.z === 3 || Date.now() - (run.al || run.dbt || (run.dbt = Date.now())) < 75000) return;
+  const v = rec.sec / rec.km, m = x.z === 3 && x.t.match(/(\d+):(\d\d) \/km/), c = m ? +m[1] * 60 + +m[2] : 0; let t = '';
+  if (x.z === 1 && x.s >= 600 && v < a.facile[0] * 0.92) t = 'Ralentis un peu. Cette partie doit rester facile.'; else if (c && v < c * 0.94) t = 'Tu es trop rapide. Relâche légèrement.'; else if (c && v > c * 1.07) t = 'Tu es sous l\'allure prévue. Accélère si tu te sens bien.';
+  if (t) { run.al = Date.now(); say(t); const e = $('#r-c'); if (e) e.textContent = t; }
 }
 function ferme() { clearInterval(tick); if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; try { lock?.release(); } catch {} lock = null; run = null; $('#plein').hidden = true; document.body.style.overflow = ''; }
 
+// ---------- Exercices guidés ----------
+let gd = null;
+function guide(L, fin) { gd = { L, i: -1, cb: fin, p: 0 }; veille(); document.body.style.overflow = 'hidden'; const e = $('#plein'); e.hidden = false; e.innerHTML = `<div class="etape" id="g-n"></div><div class="num chr" id="g-t"></div><p id="g-c" style="font-size:20px"></p><p class="mut" id="g-s"></p><div style="flex:1"></div><button class="btn or" data-a="gSuite" id="g-b"></button><div class="g2"><button class="btn" style="background:#26303D" data-a="gPause" id="g-p">Pause</button><button class="btn red" data-a="gStop">Arrêter</button></div>`; tick = setInterval(() => { if (!gd || gd.p || !gd.L[gd.i]?.s) return; const r = Math.ceil((gd.fin - Date.now()) / 1000); $('#g-t').textContent = mmss(Math.max(0, r)); if (r <= 3 && r > 0 && gd.b !== r) { gd.b = r; bip(660); } if (r <= 0) suivant(); }, 200); suivant(); }
+function suivant() { const x = gd.L[++gd.i]; if (!x) return finGuide(true); gd.b = 0; gd.p = 0; gd.fin = Date.now() + x.s * 1000; $('#g-n').textContent = x.n; $('#g-c').textContent = x.t; $('#g-t').textContent = x.s ? mmss(x.s) : x.t.match(/(\d+) répétitions/)?.[1] || ''; $('#g-b').textContent = x.s ? 'Passer' : 'Série terminée'; $('#g-p').hidden = !x.s; const n = gd.L.slice(gd.i + 1).find(y => !y.r); $('#g-s').textContent = n ? 'Ensuite : ' + n.n : 'Dernier exercice'; bip(1100); say(x.n + '. ' + (x.s ? '' : x.t)); }
+function finGuide(ok) { const f = gd?.cb; clearInterval(tick); gd = null; $('#plein').hidden = true; document.body.style.overflow = ''; try { lock?.release(); } catch {} lock = null; if (ok) { say('Terminé. Bravo !'); f?.(); } }
+// Course en cours : gardée toutes les 10 secondes pour survivre à une fermeture.
+const RK = KEY + '-course', oublie = () => { try { localStorage.removeItem(RK); } catch {} }, gardeCourse = () => { if (run && !run.repos) try { localStorage.setItem(RK, JSON.stringify({ sid: run.s?.id || '', st: run.st, acc: run.acc + (run.t0 ? Date.now() - run.t0 : 0), pts: run.pts, at: Date.now() })); } catch {} };
+const lireCourse = () => { try { const x = JSON.parse(localStorage.getItem(RK)); return x && x.acc > 6e4 && Date.now() - x.at < 432e5 ? { ...x, pts: x.pts.map(p => ({ ...p, ele: p.ele ?? NaN })) } : null; } catch { return null; } };
 // ---------- Fichiers ----------
 function lireTrace(txt) {
   const d = new DOMParser().parseFromString(txt, 'text/xml'); if (d.querySelector('parsererror')) throw 0;
@@ -316,7 +384,7 @@ async function donne(nom, txt, type, titre) {
     try { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; document.body.append(a); a.click(); a.remove(); return true; } catch {} }
   go('copie', { ct: titre, cx: txt }); return true;
 }
-const ics = () => { const z = s => s.replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'), d8 = s => s.replaceAll('-', ''), now = new Date().toISOString().replace(/[-:]|\.\d+/g, ''); return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Coach de course//FR', ...S.sessions.filter(s => s.date >= today()).flatMap(s => ['BEGIN:VEVENT', 'UID:' + s.id + '@coach-course', 'DTSTAMP:' + now, 'DTSTART;VALUE=DATE:' + d8(s.date), 'DTEND;VALUE=DATE:' + d8(E.addD(s.date, 1)), 'SUMMARY:' + z(s.titre + ', ' + (s.type === 'race' ? E.num(s.km) + ' km' : kmT(s))), 'DESCRIPTION:' + z(s.desc), 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n'); };
+const ics = () => { const z = s => s.replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'), d8 = s => s.replaceAll('-', ''), now = new Date().toISOString().replace(/[-:]|\.\d+/g, ''); return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Coach de course//FR', ...S.sessions.filter(s => s.date >= today()).flatMap(s => ['BEGIN:VEVENT', 'UID:' + s.id + '@coach-course', 'DTSTAMP:' + now, 'DTSTART;VALUE=DATE:' + d8(s.date), 'DTEND;VALUE=DATE:' + d8(E.addD(s.date, 1)), 'SUMMARY:' + z(s.titre + ', ' + (s.type === 'race' ? E.num(s.km) + ' km' : kmT(s))), 'DESCRIPTION:' + z(s.desc), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + z(s.titre), 'TRIGGER:PT7H', 'END:VALARM', 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n'); };
 
 // ---------- Actions ----------
 const A = {
@@ -324,11 +392,15 @@ const A = {
   sem: v => { const W = weeksOf(), cur = Math.max(0, W.findIndex(w => today() < E.addD(w.mon, 7))); ui.sem = Math.min(W.length - 1 - cur, Math.max(-cur, ui.sem + +v)); draw(); },
   noter: v => { tmpTrace = null; go('noter', { id: v }); }, trace: () => $('#ftrace').click(), restaurer: () => go('restaure'), fsauve: () => $('#fsauve').click(),
   renfoOk: v => { S.renfo = S.renfo.includes(v) ? S.renfo.filter(x => x !== v) : [...S.renfo, v]; save(); S.renfo.includes(v) ? (toast('Bravo, séance enregistrée.'), go('home')) : draw(); },
+  guideRenfo: v => { const s = S.sessions.find(x => x.id === v), L = []; L.push({ n: 'Échauffement', t: 'Marche rapide, cercles de hanches, montées de genoux.', s: 180 }); for (const e of RENFO[s.bloc].slice(0, s.min < 35 && s.bloc === 'A' ? 4 : 5)) { const m = e[3].match(/(\d+) × (\d+)( s)?/), k = s.min < 35 && s.bloc === 'A' ? 2 : +m[1], c = /jambe|côté/.test(e[3]) || (/une jambe|Une jambe/.test(e[1]) && !m[3]); for (let i = 1; i <= k; i++) { for (const z of m[3] && c ? [' (droite)', ' (gauche)'] : ['']) L.push({ n: e[0] + z, t: `Série ${i} sur ${k}. ${m[3] ? '' : m[2] + ' répétitions' + (c ? ' de chaque côté' : '') + '. '}${e[1]}`, s: m[3] ? +m[2] : 0 }); L.push({ n: 'Repos', t: 'Respire. Ensuite : la suite.', s: 45, r: 1 }); } } L.pop(); guide(L, () => { if (!S.renfo.includes(v)) S.renfo.push(v); save(); go('home'); toast('Bravo, renforcement enregistré.'); }); },
+  routine: v => guide(ROUTINES[v].l.flatMap(e => (e[3] ? [' (droite)', ' (gauche)'] : ['']).flatMap(z => [{ n: 'Prépare-toi', t: 'Ensuite : ' + e[0].toLowerCase() + z, s: 5, r: 1 }, { n: e[0] + z, t: e[1], s: e[2] }])), () => { draw(); toast('Routine terminée.'); }),
+  gSuite: () => gd && suivant(), gPause: () => { if (!gd) return; if (gd.p) { gd.fin = Date.now() + gd.p; gd.p = 0; } else gd.p = Math.max(1, gd.fin - Date.now()); $('#g-p').textContent = gd.p ? 'Reprendre' : 'Pause'; }, gStop: () => finGuide(false),
+  repriseCourse: () => { const x = lireCourse(); if (x) demarre(S.sessions.find(s => s.id === x.sid) || null, x); }, finirCourse: () => { const x = lireCourse(); if (!x) return; run = { s: S.sessions.find(s => s.id === x.sid) || null, st: x.st, acc: x.acc, t0: 0, pts: x.pts }; A.finir(); }, oublieCourse: () => { oublie(); draw(); },
   repos1: () => { run = { repos: true, st: [], t0: Date.now(), acc: 0, pts: [] }; bip(); $('#plein').hidden = false; $('#plein').innerHTML = '<div class="etape">Repos</div><div class="num chr" id="r-t">1:00</div><div style="flex:1"></div><button class="btn" data-a="fermer">Passer</button>'; tick = setInterval(maj, 250); },
   fermer: ferme, courir: v => demarre(S.sessions.find(s => s.id === v)), libre: () => demarre(null),
   pause: () => { if (run.t0) { run.acc += Date.now() - run.t0; run.t0 = 0; run.brk = true; $('#r-p').textContent = 'Reprendre'; say('Pause'); } else { run.t0 = Date.now(); $('#r-p').textContent = 'Pause'; say('Reprise'); } },
   passer: () => { let a = 0; for (let i = 0; i <= run.i && i < run.st.length; i++) a += i < run.i ? run.st[i].s : 0; const x = run.st[run.i]; if (x) { const e = ecoule(); run.st = run.st.map((y, k) => k === run.i ? { ...y, s: Math.max(0.01, e - a) } : y); run.i = -2; maj(); } },
-  finir: () => { const sec = ecoule(), pts = run.pts, T = pts.length > 1 ? E.track(pts) : null, s = run.s; ferme(); say('Séance terminée'); tmpTrace = { km: T ? T.km : 0, sec, dplus: T?.dplus || 0, fc: 0, splits: T?.splits || [], trace: T ? reduit(pts) : null, date: today() }; go('noter', { id: s ? s.id : '' }); if (!T) { const k = $('#f-lkm'); if (k) k.value = ''; } },
+  finir: () => { oublie(); const sec = ecoule(), pts = run.pts, T = pts.length > 1 ? E.track(pts) : null, s = run.s; ferme(); say('Séance terminée'); tmpTrace = { km: T ? T.km : 0, sec, dplus: T?.dplus || 0, fc: 0, splits: T?.splits || [], trace: T ? reduit(pts) : null, date: today() }; go('noter', { id: s ? s.id : '' }); if (!T) { const k = $('#f-lkm'); if (k) k.value = ''; } },
   prop: v => { const [id, i, r] = v.split('|'), l = S.logs.find(x => x.id === id), p = l.a.props[i]; p.rep = r; if (r === 'oui') S.sessions = E.apply(S.sessions, p.ch.filter(c => !done(S.sessions.find(s => s.id === c.id) || {}))); save(); draw(); toast(r === 'oui' ? 'Ton plan est modifié.' : 'Ton plan ne change pas.'); },
   suppr: v => { if (ui.sup !== v) { ui.sup = v; draw(); return; } S.logs = S.logs.filter(l => l.id !== v); imgEcrit(v, null); save(); go('suivi', { sup: 0 }); },
   partager: async v => { const l = S.logs.find(x => x.id === v), t = `${E.num(l.km)} km en ${duree(l.min * 60)}${l.dplus ? ', ' + l.dplus + ' m D+' : ''}. Allure ${E.fmtPace(l.min * 60 / l.km)} /km.`; try { await navigator.clipboard.writeText(t); toast('Résumé copié. Colle-le dans ton groupe.'); } catch { go('copie', { ct: 'Résumé', cx: t }); } },
@@ -340,6 +412,7 @@ const A = {
   repas: v => { ui.repas = v; draw(); }, menu: v => { ui[v] = (ui[v] || 0) + 1; draw(); },
   geo: () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { S.lieu = { lat: +p.coords.latitude.toFixed(1), lon: +p.coords.longitude.toFixed(1), nom: 'Ta position' }; save(); chargeMeteo(true); }, () => { meteo = { err: 'Position refusée. Indique plutôt une ville.' }; draw(); }, { timeout: 15000 }) : 0,
   meteoMan: v => { const [k, d] = v.split('|'), b = { d, t: 12, at: 12, vent: 5, pluie: 0, code: 0, gel: false }; S.meteoMan = { ...b, ...({ chaud: { at: 28 }, gel: { gel: true, at: 0 }, vent: { vent: 65 }, orage: { code: 95 }, pluie: { pluie: 3 } }[k] || {}) }; save(); draw(); },
+  lieuX: () => { S.lieu = null; meteo = null; save(); draw(); },
   meteoRaz: () => { S.meteoMan = null; save(); draw(); }
 };
 A.coller = async () => { try { importe(await navigator.clipboard.readText()); } catch { const d = $('#vue details'); if (d) d.open = true; toast("Colle le texte dans la zone « Coller à la main »."); } };
@@ -349,6 +422,13 @@ A.formeOui = () => { const al = E.alleger(S.p, S.sessions.filter(s => !done(s)),
 A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne change pas.'); };
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
 function importe(txt) { const d = E.lireSante(txt); if (!d) return toast("Aucune mesure reconnue. Vérifie les titres du raccourci."); S.sante = { ...d, date: today() }; if (d.poids[0]) S.p.poids = d.poids[0]; autoForme(); save(); go('suivi'); toast('Mesures importées.'); }
+A.modeForme = () => { S.reprise = S.race?.date && E.diff(S.race.date, today()) <= 14 && E.diff(S.race.date, today()) >= 0 ? E.addD(S.race.date, 8) : ''; S.race = { type: 'forme', nom: 'Garder la forme', date: '', km: 0, dplus: 0 }; rebuild(); go('plan', { sem: 0 }); toast('Ton plan sans course est prêt.'); };
+A.chrono = () => { const c = Plus.chrono(S.p, S.logs, today()); if (!c) return; S.p.ref = { km: c.km, sec: c.sec }; rebuild(); draw(); toast('Allures et plan mis à jour.'); };
+A.shoe = v => { for (const x of S.shoes) x.on = x.id === v; save(); draw(); }; A.shoeX = v => { S.shoes = S.shoes.filter(x => x.id !== v); if (S.shoes.length && !S.shoes.some(x => x.on)) S.shoes[0].on = true; save(); draw(); };
+A.fond = () => { S.fond = !S.fond; save(); draw(); };
+A.gpx = v => { const l = S.logs.find(x => x.id === v); donne('course-' + l.date + '.gpx', Plus.gpx(l, 'Course du ' + l.date), 'application/gpx+xml', 'Ton tracé GPX'); };
+A.image = async v => { const l = S.logs.find(x => x.id === v), b = await imagePartage(l), f = new File([b], 'course-' + l.date + '.png', { type: 'image/png' }); try { if (navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; document.body.append(a); a.click(); a.remove(); };
+A.check = v => { S.check[v] = !S.check[v]; save(); draw(); };
 A.capture = () => $('#fcapture').click();
 async function lireCapture(files) {
   const pl = $('#plein'); pl.hidden = false; pl.innerHTML = '<div class="etape">Lecture de ta capture</div><div class="num chr" id="cap-p">0 %</div><p>La première lecture télécharge le lecteur de texte, environ 5 Mo.</p>';
@@ -386,7 +466,7 @@ async function importeCourses(file) {
       let T = null; if (c.route && c.date >= limite) try { const g = await r.route(c.route); if (g) T = lireTrace(g); } catch {}
       const plus = { src: c.debut, km: c.km, min: Math.round(c.min * 100) / 100, dplus: c.dplus || T?.dplus || 0, fc: c.fc, fcmax: c.fcmax, splits: T?.splits || [], trace: T?.trace || null };
       let l = jumeau; if (l) Object.assign(l, plus);
-      else { const s = S.sessions.find(x => isRun(x) && x.date === c.date && !done(x)); l = { id: 'e' + c.debut.replace(/\D/g, ''), sid: s ? s.id : '', date: c.date, rpe: 0, sommeil: 0, douleur: 0, alerte: false, ...plus }; S.logs.push(l); }
+      else { const s = S.sessions.find(x => isRun(x) && x.date === c.date && !done(x)); l = { id: 'e' + c.debut.replace(/\D/g, ''), sid: s ? s.id : '', date: c.date, rpe: 0, sommeil: 0, douleur: 0, alerte: false, sh: c.date === today() ? (S.shoes.find(x => x.on) || {}).id || '' : '', ...plus }; S.logs.push(l); }
       neuf++; dernier = l;
     }
     for (const l of S.logs) if (l.src && (!l.a || l === dernier)) { l.a = E.adapt(S.p, S.sessions, S.logs.filter(x => x.date <= l.date), l); if (E.diff(l.date, today()) > 2) { l.a.props = []; l.a.notes = l.a.notes.filter(n => !/Rien à changer/.test(n)); } }
@@ -413,24 +493,29 @@ function restaure(txt) {
   } catch { toast("Ce n'est pas une sauvegarde valide."); }
 }
 const Fm = {
+  obj: f => { ui.obj = nf(f.get('oh')) * 3600 + nf(f.get('om')) * 60; draw(); },
+  but: f => { S.but = Math.round(nf(f.get('but'))); save(); draw(); }, note: f => { const l = S.logs.find(x => x.id === f.get('id')); l.note = f.get('n').trim(); save(); toast('Note enregistrée.'); },
+  calc: f => { ui.calc = { km: nf(f.get('ck')) || 10, h: nf(f.get('ch')), m: nf(f.get('cm')), s: nf(f.get('cs')) }; draw(); },
+  shoe: f => { for (const x of S.shoes) x.on = false; S.shoes.push({ id: 's' + Date.now(), nom: f.get('sn').trim(), km0: nf(f.get('sk')), max: 700, on: true }); save(); draw(); toast('Paire ajoutée et utilisée pour tes prochaines courses.'); },
   sante: f => importe(f.get('tx')),
   colle: f => restaure(f.get('tx')),
   profil: f => {
     const g = k => f.get(k), type = g('type'), jours = f.getAll('jours').map(Number); if (jours.length < 2) return toast('Choisis au moins deux jours pour courir.');
+    if (type !== 'forme' && (!g('date') || !nf(g('rkm')))) return toast('Indique la date et la distance de ta course.');
     if (type === 'trail' && g('dplus') === '') return toast('Indique le dénivelé de ton trail.');
     const rs = nf(g('refh')) * 3600 + nf(g('refm')) * 60, rk = nf(g('refkm')), pace = rk ? rs / rk : 0;
     if (rk && rs && (pace < 150 || pace > 900)) return toast('Vérifie ton chrono : cette allure semble impossible.');
     S.p = { age: nf(g('age')), poids: nf(g('poids')), taille: nf(g('taille')), niveau: g('niveau'), km: nf(g('km')), longest: nf(g('longest')), jours, sante: Object.fromEntries(f.getAll('sante').map(k => [k, true])), avis: !!g('avis'), regime: f.getAll('regime'), ref: rk && rs ? { km: rk, sec: rs } : null };
-    S.race = { type, nom: g('nom').trim(), date: g('date'), km: nf(g('rkm')), dplus: type === 'trail' ? nf(g('dplus')) : 0 };
+    S.race = type === 'forme' ? { type, nom: 'Garder la forme', date: '', km: 0, dplus: 0 } : { type, nom: g('nom').trim(), date: g('date'), km: nf(g('rkm')), dplus: type === 'trail' ? nf(g('dplus')) : 0 };
     try { navigator.storage?.persist?.(); } catch {}
     rebuild(); toast('Ton plan est prêt.'); go(E.gate(S.p) ? 'home' : 'plan');
   },
   log: f => {
     const km = nf(f.get('lkm')), min = nf(f.get('lh')) * 60 + nf(f.get('lm')) + nf(f.get('lse')) / 60; if (!km || !min) return toast('Indique la distance et la durée.');
     if (min / km < 2.3) return toast('Vérifie la durée : cette allure semble impossible.');
-    const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
+    const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], sh: (S.shoes.find(x => x.on) || {}).id || '', trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
-    const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; }
+    const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; l.sh = old.sh || l.sh; l.note = old.note; }
     S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); if (tmpTrace?.img) imgEcrit(l.id, tmpTrace.img); tmpTrace = null;
     if (l.a.stop) { S.stop = true; save(); return go('home'); } save(); go('analyse', { id: l.id, sup: 0 });
   },
@@ -439,13 +524,14 @@ const Fm = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a]?.(b.dataset.v); });
 document.addEventListener('submit', e => { e.preventDefault(); Fm[e.target.dataset.f]?.(new FormData(e.target)); });
-document.addEventListener('change', e => { if (e.target.dataset.c === 'voix') { S.voix = e.target.checked; save(); } if (e.target.dataset.c === 'auto') { S.auto = e.target.checked; save(); } });
+document.addEventListener('change', e => { if (e.target.dataset.c === 'voix') { S.voix = e.target.checked; save(); } if (e.target.dataset.k) { S.check[e.target.dataset.k] = e.target.checked; save(); draw(); } if (e.target.dataset.c === 'auto') { S.auto = e.target.checked; save(); } });
 $('#ftrace').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { tmpTrace = lireTrace(await f.text()); draw(); toast('Fichier lu : ' + E.num(tmpTrace.km) + ' km.'); } catch { toast('Fichier illisible. Choisis un fichier GPX ou TCX avec horaires.'); } });
 $('#fsauve').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) restaure(await f.text()); });
 (async () => {
   const a = lsLit(), b = await Promise.race([dbLit(), new Promise(r => setTimeout(r, 2500, null))]);
   const x = [a, b].filter(valide).sort((m, n) => (n.t || 0) - (m.t || 0))[0];
   if (x) { S = { ...vide(), ...x }; save(); }
+  if (S.p && formeMode() && !S.sessions.some(x => x.date > E.addD(today(), 14))) rebuild();
   ui.jour = today(); draw(); chargeMeteo();
   imgLit().then(() => { if (['suivi', 'analyse'].includes(ui.v)) draw(); });
   try { if (S.p) navigator.storage?.persist?.(); } catch {}

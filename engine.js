@@ -85,6 +85,12 @@ const Engine = (() => {
 
   // ---------- Plan ----------
   function plan(p, race, today) {
+    if (race.type !== 'forme') return planCourse(p, race, today);
+    // Sans course : neuf semaines d'entretien, prolongées automatiquement.
+    const r = planCourse(p, { type: 'route', km: 12, dplus: 0, date: addD(today, 91) }, today), fin = addD(today, 63);
+    return { ...r, warn: r.warn.filter(w => !/délai|ambitieuse/.test(w)), sessions: r.sessions.filter(s => s.type !== 'race' && s.date < fin), weeks: r.weeks.filter(w => w.mon < fin) };
+  }
+  function planCourse(p, race, today) {
     const warn = [], g = gate(p);
     if (g) return { sessions: [], weeks: [], warn: [g.t], gate: g };
     const days = diff(today, race.date);
