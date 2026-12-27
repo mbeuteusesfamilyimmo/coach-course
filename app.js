@@ -6,6 +6,7 @@ const fd = (s, o) => new Intl.DateTimeFormat('fr-FR', o || { weekday: 'long', da
 const cap = s => s[0].toUpperCase() + s.slice(1), J = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 const trial = !!window.claude || /claude/.test(location.hostname); // version d'essai hébergée dans Claude : ni GPS, ni météo en ligne
 const vide = () => ({ v: 1, p: null, race: null, sessions: [], weeks: [], warn: [], logs: [], renfo: [], lieu: null, meteoMan: null, voix: true, stop: false, sauve: null, sante: null, auto: true, shoes: [], but: 0, check: {}, fond: false });
+let majPrete = false;
 let S = vide(), ui = { v: 'home', sem: 0 }, meteo = null, run = null, tmpTrace = null, storeOK = true;
 // Deux copies sur le téléphone : localStorage (rapide) et IndexedDB (écrite sur le disque aussitôt). La plus récente gagne au démarrage.
 const base = new Promise(ok => { try { const r = indexedDB.open(KEY, 1); r.onupgradeneeded = () => r.result.createObjectStore('etat'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
@@ -29,12 +30,15 @@ const valide = x => x && x.v === 1 && x.p;
 const enIcone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, surIphone = /iPhone|iPad/.test(navigator.userAgent);
 let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3500); };
 const formeMode = () => S.race?.type === 'forme';
-const go = (v, o = {}) => { ui = { ...ui, ...o, v }; draw(); scrollTo(0, 0); };
+const go = (v, o = {}) => { if (majPrete && !run && !gd && v !== 'noter') return location.reload(); ui = { ...ui, ...o, v }; draw(); scrollTo(0, 0); };
 const isRun = s => s.type !== 'force', done = s => s.type === 'force' ? S.renfo.includes(s.id) : S.logs.find(l => l.sid === s.id);
 const kmT = s => s.type === 'force' ? s.min + ' min' : E.num(s.km) + ' km';
 const steps = s => { const out = []; for (const x of s.steps || []) out.push(x); return out; };
 const prof = s => { const t = steps(s).reduce((a, x) => a + x.s, 0); return t && steps(s).length > 1 ? `<div class="prof" role="img" aria-label="Profil de la séance : ${steps(s).filter(x => x.z === 3).length} efforts">${steps(s).map(x => `<i class="z${x.z}" style="flex:${x.s} 0 2px"></i>`).join('')}</div>` : ''; };
-const rebuild = () => { const r = E.plan(S.p, S.race, today()); if (formeMode() && S.reprise) r.sessions = r.sessions.filter(s => s.date >= S.reprise && !(s.type === 'q' && s.date < E.addD(S.reprise, 7)) && !(s.type === 'long' && s.date < E.addD(S.reprise, 3))); const past = S.sessions.filter(s => s.date < today() || (s.date === today() && done(s))); const ids = new Set(past.filter(isRun).map(s => s.date)); S.sessions = [...past.filter(s => s.type !== 'race'), ...r.sessions.filter(s => !(isRun(s) && ids.has(s.date)) && !past.some(x => x.id === s.id))]; S.weeks = r.weeks; S.warn = r.warn; ui.sem = 0; save(); };
+const rebuild = garde => { const r = E.plan(S.p, S.race, today()); if (formeMode() && S.reprise) r.sessions = r.sessions.filter(s => s.date >= S.reprise && !(s.type === 'q' && s.date < E.addD(S.reprise, 7)) && !(s.type === 'long' && s.date < E.addD(S.reprise, 3))); const past = S.sessions.filter(s => s.date < today() || (s.date === today() && done(s))); const ids = new Set(past.filter(isRun).map(s => s.date)); const lim = E.addD(today(), 7), pro = garde ? S.sessions.filter(s => s.type !== 'race' && s.date <= lim && !past.includes(s)).map(s => s.modif ? s : r.sessions.find(x => x.id === s.id) || s) : [];
+  const neuf = r.sessions.filter(s => !(garde && s.date <= lim && s.type !== 'race') && !(isRun(s) && ids.has(s.date)) && !past.some(x => x.id === s.id));
+  S.sessions = [...past.filter(s => s.type !== 'race'), ...pro, ...neuf].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const d1 = r.weeks[0]?.mon || '9'; S.weeks = [...S.weeks.filter(w => w.mon < d1), ...r.weeks]; S.warn = r.warn; ui.sem = 0; save(); };
 const weeksOf = () => { const m = {}; for (const s of S.sessions) { const k = E.addD(s.date, -E.dow(s.date)); (m[k] ||= []).push(s); } return Object.keys(m).sort().map(k => ({ mon: k, s: m[k], phase: (S.weeks.find(w => w.mon === k) || {}).phase || 'Mise en route' })); };
 
 // ---------- Vues ----------
@@ -45,6 +49,12 @@ V.accueil = () => `<div class="hero" style="padding:28px 20px"><h1 style="font-s
 <div class="card"><h2>Avant de commencer</h2><ul><li>Tes données restent sur ce téléphone.</li><li>L'application donne des repères d'entraînement. Elle ne remplace pas un médecin.</li><li>Tu gardes toujours le dernier mot sur ton plan.</li></ul></div>
 ${!trial && surIphone && !enIcone() ? `<div class="warn">Tu es dans le navigateur, pas dans l'application installée. Les deux ne partagent pas leurs données. Si tu as déjà créé ton plan, ouvre l'icône Coach de ton écran d'accueil.</div>` : ''}<button class="lien" data-a="restaurer">J'ai déjà une sauvegarde</button>`;
 
+const BK = KEY + '-brouillon', oubliBrouillon = () => { try { localStorage.removeItem(BK); } catch {} };
+function brouillon() { // remet ce qui était déjà saisi si l'application a été fermée
+  const f = $('form[data-f=profil]'); if (!f || S.p) return; let d; try { d = JSON.parse(localStorage.getItem(BK)); } catch {} if (!d || Date.now() - d.at > 864e5) return;
+  for (const e of f.elements) if (e.name) { if (/radio|checkbox/.test(e.type)) e.checked = d.v.some(([k, v]) => k === e.name && v === e.value); else { const x = d.v.find(([k]) => k === e.name); if (x) e.value = x[1]; } }
+}
+document.addEventListener('input', e => { const f = e.target.closest?.('form[data-f=profil]'); if (f && !S.p) try { localStorage.setItem(BK, JSON.stringify({ at: Date.now(), v: [...new FormData(f)] })); } catch {} });
 const F = (n, l, v, a = '') => `<label class="f">${l}<input name="${n}" id="f-${n}" value="${h(v ?? '')}" ${a}></label>`;
 const pick = (n, type, list, on) => `<div class="pick">${list.map(([v, l]) => `<label><input type="${type}" name="${n}" value="${v}" ${on(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
 V.profil = () => {
@@ -64,7 +74,7 @@ ${F('dplus', 'Dénivelé positif en mètres (trail)', r.dplus || '', 'type="numb
 <div class="g2">${F('km', 'Km par semaine en ce moment', p.km, 'type="number" inputmode="decimal" min="0" max="200" required')}${F('longest', 'Plus longue sortie récente (km)', p.longest, 'type="number" inputmode="decimal" step="0.1" min="0" max="100" required')}</div>
 <fieldset><legend>Jours où tu peux courir</legend>${pick('jours', 'checkbox', J.map((l, i) => [i, l]), v => p.jours.includes(+v))}</fieldset></div>
 <div class="card"><h2>Un chrono récent</h2><p class="mut">Facultatif. Il sert à calculer tes allures et ton temps probable.</p>
-<div class="g3">${F('refkm', 'Distance (km)', ref.km, 'type="number" inputmode="decimal" step="0.1" min="1" max="100"')}${F('refh', 'Heures', t ? Math.floor(t / 3600) : '', 'type="number" inputmode="numeric" min="0" max="20"')}${F('refm', 'Minutes', t ? Math.round(t % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59"')}</div></div>
+<div class="g2">${F('refkm', 'Distance (km)', ref.km, 'type="number" inputmode="decimal" step="0.1" min="1" max="100"')}${F('refh', 'Heures', t ? Math.floor(t / 3600) : '', 'type="number" inputmode="numeric" min="0" max="20"')}${F('refm', 'Minutes', t ? Math.floor(t % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59"')}${F('refs', 'Secondes', t ? Math.round(t % 60) : '', 'type="number" inputmode="numeric" min="0" max="59"')}</div></div>
 <div class="card"><h2>Santé</h2><p class="mut">Coche ce qui te concerne.</p>
 ${pick('sante', 'checkbox', [['coeur', 'Cœur ou tension'], ['diabete', 'Diabète'], ['asthme', 'Asthme'], ['blessure', 'Blessure récente'], ['grossesse', 'Grossesse']], v => s[v])}
 <label class="check"><input type="checkbox" name="avis" ${p.avis ? 'checked' : ''}><span>J'ai un avis médical favorable pour courir (demandé pour le cœur, la tension et le diabète).</span></label></div>
@@ -145,13 +155,19 @@ V.home = () => {
   o += `<button class="btn alt" data-a="capture">J'ai couru : ajouter ma capture</button>`;
   if (isRun(main)) o += carteMeteo(main.date);
   for (const s of older) o += `<div class="card"><h3>${cap(fd(s.date, { weekday: 'long' }))} : ${h(s.titre)}</h3><p class="mut">As-tu fait cette séance ? Si tu l'as manquée, ne la rattrape pas.</p><button class="btn alt" data-a="noter" data-v="${s.id}">Je l'ai faite</button></div>`;
-  o += carteConseils();
+  o += bilan() + carteConseils();
   const autres = [...tod.filter(s => s !== main), ...next.filter(s => s !== main)].slice(0, 3);
   if (autres.length) o += `<div class="card" style="gap:0"><h2 style="margin-bottom:4px">Ensuite</h2>${autres.map(ligne).join('')}</div>`;
   if (!storeOK) o += `<div class="warn">Ce navigateur n'enregistre pas tes données. Utilise la version installée.</div>`;
   else if (S.logs.length >= 4 && (!S.sauve || E.diff(S.sauve, t) > 21)) o += `<div class="card"><h3>Pense à sauvegarder</h3><button class="btn alt" data-a="sauver">Sauvegarder maintenant</button></div>`;
   return o;
 };
+function bilan() {
+  const t = today(), d = E.dow(t), h1 = new Date().getHours(); if (!(d === 0 || (d === 6 && h1 >= 18))) return '';
+  const m = E.addD(Plus.lundi(t), d === 0 ? -7 : 0), f = E.addD(m, 6), L = S.logs.filter(l => l.date >= m && l.date <= f), P = S.sessions.filter(s => s.date >= m && s.date <= f && s.type !== 'race'); if (!L.length) return '';
+  const km = L.reduce((a, l) => a + l.km, 0), nx = S.sessions.filter(s => s.date > f && s.date <= E.addD(f, 7)), cl = nx.filter(s => ['q', 'long', 'race'].includes(s.type));
+  return `<div class="card"><h2>Bilan de la semaine</h2><div class="g3"><div><div class="num" style="font-size:30px">${E.num(km)}</div><span class="mut">km</span></div><div><div class="num" style="font-size:30px">${L.length}</div><span class="mut">${L.length > 1 ? 'sorties' : 'sortie'}</span></div><div><div class="num" style="font-size:30px">${P.length ? P.filter(done).length + '/' + P.length : '–'}</div><span class="mut">du plan</span></div></div>${cl.length ? `<p><b>À venir :</b> ${cl.map(s => h(s.titre) + ' ' + fd(s.date, { weekday: 'long' })).join(', ')}.</p>` : ''}</div>`;
+}
 V.plan = () => {
   const W = weeksOf(); if (!W.length) return `<h1>Plan</h1>${S.warn.map(w => `<div class="warn">${h(w)}</div>`).join('')}<button class="btn" data-a="nav" data-v="profil">Ouvrir mon profil</button>`;
   const cur = Math.max(0, W.findIndex(w => today() < E.addD(w.mon, 7))), i = Math.min(W.length - 1, Math.max(0, cur + ui.sem)), w = W[i], km = w.s.filter(s => s.type !== 'race').reduce((a, s) => a + (s.km || 0), 0), dp = w.s.filter(s => s.type !== 'race').reduce((a, s) => a + (s.dplus || 0), 0);
@@ -182,16 +198,16 @@ V.renfo = s => `<button class="lien" data-a="nav" data-v="plan">‹ Plan</button
 V.noter = () => {
   const s = S.sessions.find(x => x.id === ui.id), t = tmpTrace;
   return `<button class="lien" data-a="nav" data-v="home">‹ Annuler</button><div><p class="mut">${s ? h(s.titre) : 'Sortie libre'}</p><h1>Raconte ta séance</h1></div>
-${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${String(t.km).replace('.', ',')} km en ${duree(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. ${t.doute ? '<b>La lecture est incertaine : contrôle bien chaque chiffre</b>, puis choisis ton effort.' : 'Vérifie les chiffres, puis choisis ton effort.'}${t.img ? ' Ta carte est jointe.' : ''}</p></div>` : `<div class="card"><h3>Remplir sans rien taper</h3><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme. Choisis aussi la capture de la carte pour garder ton parcours. Les images restent sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
+${t?.capture ? `<div class="deep"><h2>Capture lue</h2><p>${String(t.km).replace('.', ',')} km en ${duree(t.sec)}${t.double ? '. La même course apparaît deux fois : elle est comptée une seule fois' : ''}. ${t.doute ? '<b>La lecture est incertaine : contrôle bien chaque chiffre</b>, puis choisis ton effort.' : 'Vérifie les chiffres, puis choisis ton effort.'}${t.img ? ' Ta carte est jointe.' : ''}</p></div>` : `<div class="card"><h2>Remplir sans rien taper</h2><button class="btn" data-a="capture">Choisir une capture d'écran</button><p class="mut">Résumé de ta course dans Forme. Choisis aussi la capture de la carte pour garder ton parcours. Les images restent sur ton téléphone.</p><button class="lien" data-a="trace">Ou un fichier GPX ou TCX</button></div>`}
 <form data-f="log" class="card"><input type="hidden" name="sid" value="${s ? s.id : ''}"><input type="hidden" name="lid" value="${t?.lid || ''}">
 <div class="g2">${F('ld', 'Date', t?.date || (s && s.date <= today() ? s.date : today()), `type="date" max="${today()}" required`)}${F('lkm', 'Distance (km)', t ? Math.round(t.km * 100) / 100 : '', 'type="number" inputmode="decimal" step="0.01" min="0.1" max="250" required')}</div>
 <div class="g3">${F('lh', 'Heures', t ? Math.floor(Math.round(t.sec) / 3600) : 0, 'type="number" inputmode="numeric" min="0" max="48"')}${F('lm', 'Minutes', t ? Math.floor(Math.round(t.sec) % 3600 / 60) : '', 'type="number" inputmode="numeric" min="0" max="59" required')}${F('lse', 'Secondes', t ? Math.round(t.sec) % 60 : 0, 'type="number" inputmode="numeric" min="0" max="59"')}</div>
 <div class="g2">${F('ldp', 'Dénivelé + (m)', t?.dplus || '', 'type="number" inputmode="numeric" min="0" max="9000"')}
 ${F('lfc', 'Cœur moyen (bpm)', t?.fc || '', 'type="number" inputmode="numeric" min="40" max="230"')}</div>
-<fieldset><legend>Effort ressenti, de 1 (très facile) à 10 (maximal)</legend>${pick('rpe', 'radio', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => [x, x]), () => false).replace('type="radio"', 'type="radio" required')}</fieldset>
-<fieldset><legend>Ta nuit précédente</legend>${pick('sommeil', 'radio', [[5, 'Moins de 6 h'], [6.5, '6 à 7 h'], [8, 'Plus de 7 h']], v => v === 8)}</fieldset>
-<fieldset><legend>Douleur</legend>${pick('douleur', 'radio', [[0, 'Aucune'], [2, 'Légère gêne'], [5, 'Gênante'], [8, 'Forte']], v => v === 0)}</fieldset>
-<label class="check"><input type="checkbox" name="alerte"><span>J'ai eu une douleur dans la poitrine, un malaise ou un essoufflement anormal.</span></label>
+<fieldset><legend>Effort ressenti, de 1 (très facile) à 10 (maximal)</legend>${pick('rpe', 'radio', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => [x, x]), v => v === t?.rpe).replace('type="radio"', 'type="radio" required')}</fieldset>
+<fieldset><legend>Ta nuit précédente</legend>${pick('sommeil', 'radio', [[5, 'Moins de 6 h'], [6.5, '6 à 7 h'], [8, 'Plus de 7 h']], v => v === (t?.sommeil || 8))}</fieldset>
+<fieldset><legend>Douleur</legend>${pick('douleur', 'radio', [[0, 'Aucune'], [2, 'Légère gêne'], [5, 'Gênante'], [8, 'Forte']], v => v === (t?.douleur || 0))}</fieldset>
+<label class="check"><input type="checkbox" name="alerte" ${t?.alerte ? 'checked' : ''}><span>J'ai eu une douleur dans la poitrine, un malaise ou un essoufflement anormal.</span></label>
 <button class="btn">Analyser ma séance</button></form>`;
 };
 V.analyse = () => {
@@ -206,7 +222,7 @@ ${a.notes.map(n => `<div class="card"><p>${h(n)}</p></div>`).join('')}
 ${a.props.map((x, i) => `<div class="deep"><h2>${h(x.titre)}</h2>${x.avant ? `<div class="num" style="font-size:36px"><span style="opacity:.6;text-decoration:line-through">${E.num(x.avant)} km</span> → ${E.num(x.apres)} km</div>` : ''}<p>${h(x.pourquoi)}</p>${x.rep ? `<p class="mut">${x.rep === 'auto' ? `Ton plan a été modifié automatiquement.</p><button class="btn" style="background:#3A4A62" data-a="annule" data-v="${l.id}|${i}">Annuler ce changement</button><p>` : x.rep === 'oui' ? 'Plan modifié.' : 'Plan inchangé. Écoute tes sensations.'}</p>` : `<div class="g2"><button class="btn or" data-a="prop" data-v="${l.id}|${i}|oui">Accepter</button><button class="btn" style="background:#3A4A62" data-a="prop" data-v="${l.id}|${i}|non">Garder mon plan</button></div>`}</div>`).join('')}
 <div class="card"><h2>Mes notes</h2><form data-f="note"><input type="hidden" name="id" value="${l.id}"><textarea name="n" rows="3" maxlength="500" aria-label="Notes sur la sortie" style="font:16px Barlow,sans-serif" placeholder="Sensations, terrain, ravitaillement">${h(l.note || '')}</textarea><button class="btn alt">Enregistrer la note</button></form></div>
 <button class="btn" data-a="image" data-v="${l.id}">Partager en image</button>${l.trace?.length > 1 ? `<button class="btn alt" data-a="gpx" data-v="${l.id}">Exporter le tracé (GPX)</button>` : ''}
-<div class="g2"><button class="btn alt" data-a="partager" data-v="${l.id}">Copier le résumé</button><button class="btn alt" data-a="suppr" data-v="${l.id}">${ui.sup === l.id ? 'Confirmer' : 'Supprimer'}</button></div>`;
+<div class="g2"><button class="btn alt" data-a="partager" data-v="${l.id}">Copier le résumé</button><button class="btn alt" data-a="modifier" data-v="${l.id}">Modifier</button><button class="btn alt" data-a="suppr" data-v="${l.id}">${ui.sup === l.id ? 'Confirmer' : 'Supprimer'}</button></div>`;
 };
 V.suivi = () => {
   const t = today(), m0 = E.addD(t, -E.dow(t)), wk = [...Array(8)].map((_, i) => { const m = E.addD(m0, (i - 6) * 7), e = E.addD(m, 6), inn = x => x.date >= m && x.date <= e; return { m, f: S.logs.filter(inn).reduce((a, l) => a + l.km, 0), p: S.sessions.filter(s => inn(s)).reduce((a, s) => a + (s.km || 0), 0) }; }), mx = Math.max(10, ...wk.map(w => Math.max(w.f, w.p)));
@@ -304,6 +320,7 @@ V.copie = () => `<button class="lien" data-a="nav" data-v="profil">‹ Profil</b
 function draw() {
   const v = !S.p && !['profil', 'accueil', 'restaure'].includes(ui.v) ? 'accueil' : ui.v;
   $('#vue').innerHTML = (V[v] || V.home)();
+  if (v === 'profil') brouillon();
   const n = $('#nav'); n.hidden = !S.p;
   const cur = { seance: 'plan', analyse: 'suivi', noter: 'suivi', jour: 'home', copie: 'profil', restaure: 'profil', sante: 'suivi', report: 'home', importer: 'suivi', progres: 'suivi', outils: 'suivi' }[v] || v;
   n.innerHTML = [['home', "Aujourd'hui"], ['plan', 'Plan'], ['suivi', 'Suivi'], ['menus', 'Menus'], ['profil', 'Profil']].map(([k, l]) => `<button data-a="nav" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</button>`).join('');
@@ -325,7 +342,7 @@ let lock = null, tick = null, watch = null, actx = null;
 const say = t => { if (!S.voix || !window.speechSynthesis) return; try { const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
 const bip = (f = 880) => { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; g.gain.value = 0.25; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.25); } catch {} };
 const veille = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (S.p && (lsLit()?.t || 0) <= S.t) save(); return; } if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (ui.v === 'home') draw(); } } } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (S.p && (lsLit()?.t || 0) <= S.t) save(); return; } if (document.visibilityState === 'visible') { if (run) veille(); else if (S.p) { chargeMeteo(); if (ui.jour !== today()) { ui.jour = today(); if (['home', 'plan', 'menus', 'suivi'].includes(ui.v)) draw(); } } } });
 const ecoule = () => (run.acc + (run.t0 ? Date.now() - run.t0 : 0)) / 1000;
 function demarre(s, x) {
   run = { s, st: x ? x.st : s ? steps(s) : [], t0: Date.now(), acc: x ? x.acc : 0, i: -1, pts: x ? x.pts : [], brk: !!x, gps: 'Recherche du GPS…', fin: false };
@@ -405,7 +422,7 @@ const A = {
   passer: () => { let a = 0; for (let i = 0; i <= run.i && i < run.st.length; i++) a += i < run.i ? run.st[i].s : 0; const x = run.st[run.i]; if (x) { const e = ecoule(); run.st = run.st.map((y, k) => k === run.i ? { ...y, s: Math.max(0.01, e - a) } : y); run.i = -2; maj(); } },
   finir: () => { oublie(); const sec = ecoule(), pts = run.pts, T = pts.length > 1 ? E.track(pts) : null, s = run.s; ferme(); say('Séance terminée'); tmpTrace = { km: T ? T.km : 0, sec, dplus: T?.dplus || 0, fc: 0, splits: T?.splits || [], trace: T ? reduit(pts) : null, date: today() }; go('noter', { id: s ? s.id : '' }); if (!T) { const k = $('#f-lkm'); if (k) k.value = ''; } },
   prop: v => { const [id, i, r] = v.split('|'), l = S.logs.find(x => x.id === id), p = l.a.props[i]; p.rep = r; if (r === 'oui') S.sessions = E.apply(S.sessions, p.ch.filter(c => !done(S.sessions.find(s => s.id === c.id) || {}))); save(); draw(); toast(r === 'oui' ? 'Ton plan est modifié.' : 'Ton plan ne change pas.'); },
-  suppr: v => { if (ui.sup !== v) { ui.sup = v; draw(); return; } S.logs = S.logs.filter(l => l.id !== v); imgEcrit(v, null); save(); go('suivi', { sup: 0 }); },
+  suppr: v => { if (ui.sup !== v) { ui.sup = v; draw(); return; } annuleAuto(S.logs.find(l => l.id === v)); S.logs = S.logs.filter(l => l.id !== v); imgEcrit(v, null); save(); go('suivi', { sup: 0 }); },
   partager: async v => { const l = S.logs.find(x => x.id === v), t = `${E.num(l.km)} km en ${duree(l.min * 60)}${l.dplus ? ', ' + l.dplus + ' m D+' : ''}. Allure ${E.fmtPace(l.min * 60 / l.km)} /km.`; try { await navigator.clipboard.writeText(t); toast('Résumé copié. Colle-le dans ton groupe.'); } catch { go('copie', { ct: 'Résumé', cx: t }); } },
   copier: async () => { const t = $('#cop'); try { await navigator.clipboard.writeText(t.value); toast('Copié.'); } catch { t.select(); toast('Texte sélectionné : copie-le.'); } },
   sauver: async () => { S.sauve = today(); const ok = await donne('coach-sauvegarde.json', JSON.stringify({ ...S, images: IMG }), 'application/json', 'Ta sauvegarde'); if (ok) { save(); if (ui.v !== 'copie') draw(); } },
@@ -427,7 +444,7 @@ A.formeNon = () => { S.sante.refus = today(); save(); draw(); toast('Ton plan ne
 A.santeRaz = () => { S.sante = null; save(); go('suivi'); toast('Mesures effacées.'); };
 function importe(txt) { const d = E.lireSante(txt); if (!d) return toast("Aucune mesure reconnue. Vérifie les titres du raccourci."); S.sante = { ...d, date: today() }; if (d.poids[0]) S.p.poids = d.poids[0]; autoForme(); save(); go('suivi'); toast('Mesures importées.'); }
 A.modeForme = () => { S.reprise = S.race?.date && E.diff(S.race.date, today()) <= 14 && E.diff(S.race.date, today()) >= 0 ? E.addD(S.race.date, 8) : ''; S.race = { type: 'forme', nom: 'Garder la forme', date: '', km: 0, dplus: 0 }; rebuild(); go('plan', { sem: 0 }); toast('Ton plan sans course est prêt.'); };
-A.chrono = () => { const c = Plus.chrono(S.p, S.logs, today()); if (!c) return; S.p.ref = { km: c.km, sec: c.sec }; rebuild(); draw(); toast('Allures et plan mis à jour.'); };
+A.chrono = () => { const c = Plus.chrono(S.p, S.logs, today()); if (!c) return; S.p.ref = { km: c.km, sec: c.sec }; rebuild(true); draw(); toast('Allures et plan mis à jour.'); };
 A.shoe = v => { for (const x of S.shoes) x.on = x.id === v; save(); draw(); }; A.shoeX = v => { S.shoes = S.shoes.filter(x => x.id !== v); if (S.shoes.length && !S.shoes.some(x => x.on)) S.shoes[0].on = true; save(); draw(); };
 A.fond = () => { S.fond = !S.fond; save(); draw(); };
 A.gpx = v => { const l = S.logs.find(x => x.id === v); donne('course-' + l.date + '.gpx', Plus.gpx(l, 'Course du ' + l.date), 'application/gpx+xml', 'Ton tracé GPX'); };
@@ -485,7 +502,8 @@ $('#fexport').addEventListener('change', e => { const f = e.target.files[0]; e.t
 function applique(x) { const ids = x.ch.map(c => c.id); x.old = S.sessions.filter(s => ids.includes(s.id)); S.sessions = E.apply(S.sessions, x.ch); x.rep = 'auto'; }
 function autoAdapte(l) { if (!S.auto || !l?.a?.props) return 0; let n = 0; for (const x of l.a.props) if (!x.rep) { const ids = x.ch.map(c => c.id); if (l.a.props.some(y => y !== x && y.rep === 'auto' && y.ch.some(c => ids.includes(c.id)))) continue; applique(x); n++; } return n; }
 function autoForme() { if (!S.auto || !S.sante || S.sante.modif || !E.forme(S.sante).signes.length) return 0; const al = E.alleger(S.p, S.sessions.filter(s => !done(s)), today()); if (!al) return 0; const x = { ch: al.ch, nom: al.s.titre, km: al.km }; applique(x); S.sante.modif = x; return 1; }
-const remet = x => { const ids = x.old.map(s => s.id); S.sessions = [...S.sessions.filter(s => !ids.includes(s.id)), ...x.old].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); x.rep = 'non'; };
+const remet = x => { x.old = x.old.filter(s => s.date >= today() && !done(s) && (S.sessions.some(y => y.id === s.id) || x.ch.find(c => c.id === s.id)?.off)); const ids = x.old.map(s => s.id); S.sessions = [...S.sessions.filter(s => !ids.includes(s.id)), ...x.old].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); x.rep = 'non'; };
+const annuleAuto = l => { for (const x of l?.a?.props || []) if (x.rep === 'auto') remet(x); };
 A.annule = v => { if (v === 'forme') { remet(S.sante.modif); S.sante.refus = today(); } else { const [id, i] = v.split('|'); remet(S.logs.find(l => l.id === id).a.props[i]); } save(); draw(); toast('Changement annulé.'); };
 const carteConseils = () => { const c = E.conseils(S.p, S.sessions, S.logs, today()); return c.length ? `<div class="card"><h2>Mes conseils</h2>${c.map(x => `<div><h3>${h(x.t)}</h3><p class="mut">${h(x.d)}</p></div>`).join('')}</div>` : ''; };
 const nf = x => { const n = parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
@@ -507,20 +525,24 @@ const Fm = {
     const g = k => f.get(k), type = g('type'), jours = f.getAll('jours').map(Number); if (jours.length < 2) return toast('Choisis au moins deux jours pour courir.');
     if (type !== 'forme' && (!g('date') || !nf(g('rkm')))) return toast('Indique la date et la distance de ta course.');
     if (type === 'trail' && g('dplus') === '') return toast('Indique le dénivelé de ton trail.');
-    const rs = nf(g('refh')) * 3600 + nf(g('refm')) * 60, rk = nf(g('refkm')), pace = rk ? rs / rk : 0;
+    const rs = nf(g('refh')) * 3600 + nf(g('refm')) * 60 + nf(g('refs')), rk = nf(g('refkm')), pace = rk ? rs / rk : 0;
     if (rk && rs && (pace < 150 || pace > 900)) return toast('Vérifie ton chrono : cette allure semble impossible.');
+    const av = S.p && JSON.stringify([S.p.age, S.p.niveau, S.p.km, S.p.jours, S.p.sante, S.p.avis, S.race]), avRef = S.p && JSON.stringify([S.p.ref, S.p.longest]);
     S.p = { age: nf(g('age')), poids: nf(g('poids')), taille: nf(g('taille')), niveau: g('niveau'), km: nf(g('km')), longest: nf(g('longest')), jours, sante: Object.fromEntries(f.getAll('sante').map(k => [k, true])), avis: !!g('avis'), regime: f.getAll('regime'), ref: rk && rs ? { km: rk, sec: rs } : null };
     S.race = type === 'forme' ? { type, nom: 'Garder la forme', date: '', km: 0, dplus: 0 } : { type, nom: g('nom').trim(), date: g('date'), km: nf(g('rkm')), dplus: type === 'trail' ? nf(g('dplus')) : 0 };
     try { navigator.storage?.persist?.(); } catch {}
-    rebuild(); toast('Ton plan est prêt.'); go(E.gate(S.p) ? 'home' : 'plan');
+    oubliBrouillon();
+    if (av === JSON.stringify([S.p.age, S.p.niveau, S.p.km, S.p.jours, S.p.sante, S.p.avis, S.race])) { if (avRef === JSON.stringify([S.p.ref, S.p.longest])) save(); else rebuild(true); toast('Profil mis à jour.'); return go('plan'); }
+    S.reprise = ''; rebuild(); toast('Ton plan est prêt.'); go(E.gate(S.p) ? 'home' : 'plan');
   },
   log: f => {
     const km = nf(f.get('lkm')), min = nf(f.get('lh')) * 60 + nf(f.get('lm')) + nf(f.get('lse')) / 60; if (!km || !min) return toast('Indique la distance et la durée.');
     if (min / km < 2.3) return toast('Vérifie la durée : cette allure semble impossible.');
     const l = { id: 'l' + Date.now(), sid: f.get('sid'), date: f.get('ld'), km, min, dplus: nf(f.get('ldp')), fc: nf(f.get('lfc')), rpe: nf(f.get('rpe')), sommeil: nf(f.get('sommeil')), douleur: nf(f.get('douleur')), alerte: !!f.get('alerte'), splits: tmpTrace?.splits || [], sh: (S.shoes.find(x => x.on) || {}).id || '', trace: tmpTrace?.trace || null, fcmax: tmpTrace?.fcmax || 0 };
     if (!l.sid) { const m = S.sessions.find(s => isRun(s) && s.date === l.date && !done(s)); if (m) l.sid = m.id; }
-    const old = S.logs.find(x => x.id === f.get('lid')); if (old) { l.src = old.src; l.id = old.id; l.sh = old.sh || l.sh; l.note = old.note; }
-    S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs, l); autoAdapte(l); if (tmpTrace?.img) imgEcrit(l.id, tmpTrace.img); tmpTrace = null;
+    if (l.sid) { const m = S.sessions.find(s => s.id === l.sid); if (m && Math.abs(E.diff(m.date, l.date)) > 3) l.sid = ''; }
+    const old = S.logs.find(x => x.id === f.get('lid')); if (old) { annuleAuto(old); l.src = old.src; l.id = old.id; l.sh = old.sh || l.sh; l.note = old.note; }
+    S.logs = S.logs.filter(x => x !== old && (!l.sid || x.sid !== l.sid)); S.logs.push(l); l.a = E.adapt(S.p, S.sessions, S.logs.filter(x => x.date <= l.date), l); if (E.diff(l.date, today()) > 2) l.a.props = []; autoAdapte(l); if (tmpTrace?.img) imgEcrit(l.id, tmpTrace.img); tmpTrace = null;
     if (l.a.stop) { S.stop = true; save(); return go('home'); } save(); go('analyse', { id: l.id, sup: 0 });
   },
   move: f => { const id = f.get('id'), d = f.get('nd'), e = E.move(S.p, S.sessions, id, d); if (e) return toast(e); const s = S.sessions.find(x => x.id === id), nid = d + '-' + s.type; if (d !== s.date && S.sessions.some(x => x.id === nid)) return toast('Une séance du même type existe déjà ce jour-là.'); S.sessions = S.sessions.map(x => x.id === id ? { ...x, date: d, id: nid, modif: true } : x).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); save(); toast('Séance déplacée.'); go('seance', { id: nid }); },
@@ -541,5 +563,9 @@ $('#fsauve').addEventListener('change', async e => { const f = e.target.files[0]
   try { if (S.p) navigator.storage?.persist?.(); } catch {}
 })();
 addEventListener('pagehide', () => { if (S.p && (lsLit()?.t || 0) <= S.t) save(); });
-if (!trial && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!trial && 'serviceWorker' in navigator && location.protocol === 'https:') {
+  const deja = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => { const v = () => r.update().catch(() => {}); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && v()); setInterval(v, 36e5); }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!deja || majPrete) return; majPrete = true; if (!run && !gd && $('#plein').hidden && ['home', 'plan', 'suivi', 'progres', 'menus', 'accueil'].includes(ui.v)) location.reload(); else toast('Mise à jour prête : elle s\'appliquera au prochain écran.'); });
+}
 }
